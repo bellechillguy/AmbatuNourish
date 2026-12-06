@@ -25,6 +25,27 @@ export const radius = {
   pill: 999,
 } as const;
 
+/**
+ * Hitung radius sudut dalam secara konsentris terhadap container luar:
+ * 1. Samakan titik pusat lengkungan: outerRadius - padding
+ * 2. Kurangi ketebalan border container luar: outerRadius - borderWidth - padding
+ * 3. Jika padding lebar hingga hasil < outerRadius / 2, jaga minimal outerRadius / 2
+ *    dan kembalikan perlahan menuju naturalRadius elemen dalam.
+ */
+export function concentricRadius(
+  outerRadius: number,
+  padding: number,
+  borderWidth = 0,
+  naturalRadius = outerRadius / 2,
+): number {
+  const raw = outerRadius - borderWidth - padding;
+  const halfOuter = outerRadius / 2;
+  if (raw >= halfOuter) return raw;
+  const target = Math.max(halfOuter, naturalRadius);
+  const progress = halfOuter > 0 ? Math.min(1, (halfOuter - raw) / halfOuter) : 1;
+  return Math.round(halfOuter + (target - halfOuter) * progress);
+}
+
 /** Target sentuh minimum: 44pt iOS / 48dp Android. */
 export const hitSlop = { top: 8, bottom: 8, left: 8, right: 8 } as const;
 export const MIN_TOUCH = 48;

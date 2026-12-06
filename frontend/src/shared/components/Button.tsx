@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type Vi
 
 import { MIN_TOUCH, colors, radius, spacing } from '../theme';
 import { AppText } from './AppText';
+import { useConcentricRadius } from './concentric';
 import { Icon, type IconName } from './Icon';
 
 export type ButtonType = 'primary' | 'secondary' | 'tertiary' | 'destructive';
@@ -41,6 +42,7 @@ export function Button({
   const isDisabled = disabled || loading;
   const variant = isDisabled ? 'disabled' : type;
   const fg = foreground(variant, onDark);
+  const borderRadius = useConcentricRadius(radius.pill);
 
   return (
     <Pressable
@@ -52,6 +54,7 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.base,
+        { borderRadius },
         variantStyle(variant, onDark),
         fullWidth ? styles.full : null,
         pressed && !isDisabled ? styles.pressed : null,
@@ -103,15 +106,15 @@ function variantStyle(variant: ButtonType | 'disabled', onDark: boolean): ViewSt
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: MIN_TOUCH,
+    minHeight: 50,
     paddingVertical: spacing.m,
-    paddingHorizontal: spacing.l,
-    borderRadius: radius.surface,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   full: { alignSelf: 'stretch' },
   row: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.s },
   label: { flexShrink: 1 },
-  pressed: { opacity: 0.85 },
+  pressed: { opacity: 0.9, transform: [{ scale: 0.988 }] },
 });

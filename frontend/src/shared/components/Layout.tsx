@@ -13,8 +13,9 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { useUiPrefs } from '../state/PreferencesUiProvider';
-import { CONTENT_MAX_WIDTH, MIN_TOUCH, colors, radius, spacing } from '../theme';
+import { CONTENT_MAX_WIDTH, MIN_TOUCH, colors, concentricRadius, radius, spacing } from '../theme';
 import { AppText } from './AppText';
+import { useConcentricRadius } from './concentric';
 import { Icon, type IconName } from './Icon';
 
 /* ------------------------------------------------------------------ */
@@ -47,11 +48,11 @@ interface ScreenProps {
 export function Screen({
   children,
   gradientHeader,
-  showHeaderGradient = true,
+  showHeaderGradient = false,
   gap = spacing.l,
   actionBar,
   scroll = true,
-  background = showHeaderGradient ? colors.neutralWhite : colors.canvas,
+  background = colors.canvas,
   inTabs = false,
   overlay,
   contentStyle,
@@ -59,9 +60,8 @@ export function Screen({
   testID,
 }: ScreenProps) {
   const insets = useSafeAreaInsets();
-  // Match the top safe area and a standard title row so the color stays near the header.
-  const gradientHeight = insets.top + MIN_TOUCH + spacing.xl;
-  const mintStop = Math.max(spacing.xxl, insets.top) / gradientHeight;
+  const gradientHeight = insets.top + MIN_TOUCH + spacing.xxl;
+  const mintStop = Math.max(spacing.xxl, insets.top + spacing.m) / gradientHeight;
   const gradientId = `screen-header-${useId().replace(/:/g, '')}`;
   const [scrollY] = useState(() => new Animated.Value(0));
   const trackGradientScroll = showHeaderGradient && !gradientHeader && scroll;
@@ -69,11 +69,15 @@ export function Screen({
     () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: Platform.OS !== 'web' }),
     [scrollY],
   );
-  const gradientOffset = useMemo(() => scrollY.interpolate({
-    inputRange: [0, gradientHeight],
-    outputRange: [0, -gradientHeight],
-    extrapolate: 'clamp',
-  }), [gradientHeight, scrollY]);
+  const gradientOffset = useMemo(
+    () =>
+      scrollY.interpolate({
+        inputRange: [0, gradientHeight],
+        outputRange: [0, -gradientHeight],
+        extrapolate: 'clamp',
+      }),
+    [gradientHeight, scrollY],
+  );
   const content = (
     <View style={[styles.content, { gap }, contentStyle]}>{children}</View>
   );
@@ -141,7 +145,7 @@ export function ActionBar({ children, bordered = true }: { children: ReactNode; 
     <View
       style={[
         styles.actionBar,
-        bordered && styles.actionBarBorder,
+        bordered ? styles.actionBarBorder : styles.actionBarTransparent,
         { paddingBottom: Math.max(spacing.m, insets.bottom) },
       ]}
     >
@@ -425,8 +429,9 @@ export function InfoNote({
         : tone === 'yellow'
           ? colors.brandYellow
           : colors.neutralYellowGray;
+  const borderRadius = useConcentricRadius(radius.surface);
   return (
-    <View style={[styles.note, { backgroundColor: bg }, style]}>
+    <View style={[styles.note, { backgroundColor: bg, borderRadius }, style]}>
       <Icon name={icon} size={iconSize} />
       <View style={styles.flex}>
         {typeof children === 'string' ? <AppText variant="footnote">{children}</AppText> : children}
@@ -556,10 +561,11 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
   },
   actionBar: {
-    backgroundColor: colors.canvas,
+    backgroundColor: colors.neutralWhite,
     paddingTop: spacing.m,
     paddingHorizontal: spacing.screen,
   },
+  actionBarTransparent: { backgroundColor: 'transparent' },
   actionBarBorder: { borderTopWidth: 1, borderTopColor: colors.labelQuaternary },
   actionInner: { width: '100%', maxWidth: CONTENT_MAX_WIDTH, alignSelf: 'center', gap: spacing.s },
   topBar: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
@@ -605,5 +611,5 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   switch: { width: 52, height: 32, borderRadius: 16, padding: 3, flexDirection: 'row', alignItems: 'center' },
-  knob: { width: 26, height: 26, borderRadius: 13, backgroundColor: colors.neutralWhite },
+  knob: { width: 26, height: 26, borderRadius: concentricRadius(16, 3), backgroundColor: colors.neutralWhite },
 });

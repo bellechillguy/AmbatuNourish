@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUiPrefs } from '../state/PreferencesUiProvider';
 import { CONTENT_MAX_WIDTH, colors, radius, spacing } from '../theme';
 import { AppText } from './AppText';
+import { SurfaceRadiusProvider } from './concentric';
 import { Icon } from './Icon';
 import { IconButton } from './Layout';
 
@@ -46,24 +47,28 @@ export function BottomSheet({ visible, title, onClose, children }: BottomSheetPr
     >
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Tutup" accessibilityRole="button" />
-        <View style={[styles.sheet, { paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.s) }]} accessibilityViewIsModal>
-          <View style={styles.grabberRow}>
-            <View style={styles.grabber} />
+        <View style={styles.sheetWrap} pointerEvents="box-none">
+          <View style={[styles.sheet, { paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.s) }]} accessibilityViewIsModal>
+            <View style={styles.grabberRow}>
+              <View style={styles.grabber} />
+            </View>
+            <View style={styles.sheetHeader}>
+              <AppText variant="title2" accessibilityRole="header" style={styles.flex}>
+                {title}
+              </AppText>
+              <IconButton icon="close" label="Tutup" size={20} onPress={onClose} />
+            </View>
+            <ScrollView
+              style={styles.sheetScroll}
+              contentContainerStyle={styles.sheetBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <SurfaceRadiusProvider radius={radius.sheet} padding={spacing.screen}>
+                {children}
+              </SurfaceRadiusProvider>
+            </ScrollView>
           </View>
-          <View style={styles.sheetHeader}>
-            <AppText variant="title2" accessibilityRole="header" style={styles.flex}>
-              {title}
-            </AppText>
-            <IconButton icon="close" label="Tutup" size={20} onPress={onClose} />
-          </View>
-          <ScrollView
-            style={styles.sheetScroll}
-            contentContainerStyle={styles.sheetBody}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            {children}
-          </ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -105,7 +110,11 @@ export function Dialog({
           <AppText variant="subheadline" tone="secondary">
             {message}
           </AppText>
-          <View style={styles.dialogActions}>{children}</View>
+          <View style={styles.dialogActions}>
+            <SurfaceRadiusProvider radius={radius.sheet} padding={spacing.xl}>
+              {children}
+            </SurfaceRadiusProvider>
+          </View>
         </View>
       </View>
     </Modal>
@@ -193,20 +202,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: colors.scrim },
-  sheet: {
+  sheetWrap: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
     maxHeight: '88%',
+    alignItems: 'center',
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH,
+    maxHeight: '100%',
     backgroundColor: colors.neutralWhite,
     borderTopLeftRadius: radius.sheet,
     borderTopRightRadius: radius.sheet,
     paddingTop: spacing.s,
     paddingHorizontal: spacing.screen,
-    alignSelf: 'center',
-    width: '100%',
-    maxWidth: CONTENT_MAX_WIDTH,
   },
   grabberRow: { height: 12, alignItems: 'center', justifyContent: 'center' },
   grabber: { width: 40, height: 5, borderRadius: 3, backgroundColor: colors.labelTertiary },

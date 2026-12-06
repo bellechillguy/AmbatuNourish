@@ -1,8 +1,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
-import { MIN_TOUCH, colors, radius, spacing } from '../theme';
+import { colors, hitSlop, radius, spacing } from '../theme';
 import { AppText } from './AppText';
+import { useConcentricRadius } from './concentric';
 import { Icon, type IconName } from './Icon';
 
 export type BannerType =
@@ -22,7 +23,7 @@ const spec: Record<BannerType, { icon: IconName; iconColor?: string; surface: Vi
   syncFailed: {
     icon: 'x-circle',
     iconColor: colors.stateError,
-    surface: { backgroundColor: colors.neutralWhite, borderWidth: 1.5, borderColor: colors.stateError },
+    surface: { backgroundColor: colors.neutralWhite, borderWidth: 1, borderColor: colors.stateError },
   },
   partnerUnavailable: { icon: 'info', surface: { backgroundColor: colors.neutralOrangeGray } },
   info: { icon: 'info', surface: { backgroundColor: colors.neutralGreenGray } },
@@ -40,9 +41,10 @@ interface BannerProps {
 /** Banner — Offline, Stale data, Pending sync, Syncing, Sync failed, Partner unavailable, Info. */
 export function Banner({ type, title, message, actionLabel, onAction, style }: BannerProps) {
   const s = spec[type];
+  const borderRadius = useConcentricRadius(radius.surface);
   return (
     <View
-      style={[styles.banner, s.surface, style]}
+      style={[styles.banner, { borderRadius }, s.surface, style]}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
@@ -51,8 +53,14 @@ export function Banner({ type, title, message, actionLabel, onAction, style }: B
         <AppText variant="subheadlineEmphasized">{title}</AppText>
         {message ? <AppText variant="footnote">{message}</AppText> : null}
         {actionLabel && onAction ? (
-          <Pressable onPress={onAction} accessibilityRole="button" style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+          <Pressable
+            onPress={onAction}
+            hitSlop={hitSlop}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          >
             <AppText variant="footnoteEmphasized" style={styles.actionLabel}>{actionLabel}</AppText>
+            <Icon name="chev-right" size={14} color={colors.brandGreen} />
           </Pressable>
         ) : null}
       </View>
@@ -64,14 +72,20 @@ const styles = StyleSheet.create({
   banner: {
     flexDirection: 'row',
     gap: spacing.m,
-    paddingVertical: 12,
-    paddingLeft: 12,
-    paddingRight: 14,
+    paddingVertical: spacing.ml,
+    paddingHorizontal: spacing.ml,
     borderRadius: radius.surface,
     alignItems: 'flex-start',
   },
-  text: { flex: 1, minWidth: 0, gap: spacing.xxs },
-  action: { minHeight: MIN_TOUCH, alignSelf: 'flex-start', justifyContent: 'center' },
+  text: { flex: 1, minWidth: 0, gap: spacing.xs },
+  action: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+    alignSelf: 'flex-start',
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.xxs,
+  },
   actionLabel: { color: colors.brandGreen },
   pressed: { opacity: 0.65 },
 });

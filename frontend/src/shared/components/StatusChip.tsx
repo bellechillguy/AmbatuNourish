@@ -4,6 +4,7 @@ import { StyleSheet, View, type ViewStyle } from 'react-native';
 import type { AssessmentOutcome, Completeness, SyncStatus } from '../domain/types';
 import { colors, radius } from '../theme';
 import { AppText } from './AppText';
+import { useConcentricRadius } from './concentric';
 import { Icon, type IconName } from './Icon';
 
 /** Label adalah istilah domain yang tetap — jangan diubah per instance. */
@@ -15,6 +16,7 @@ export type ChipStatus =
   | 'Data tidak lengkap'
   | 'Data tidak tersedia'
   | 'Belum diverifikasi'
+  | 'Perkiraan generik'
   | 'Tersimpan di perangkat'
   | 'Menunggu sinkronisasi'
   | 'Sedang disinkronkan'
@@ -36,6 +38,7 @@ const specs: Record<ChipStatus, ChipSpec> = {
   'Data tidak lengkap': { icon: 'alert', surface: { backgroundColor: colors.brandYellow55 } },
   'Data tidak tersedia': { icon: 'minus-circle', surface: dashed() },
   'Belum diverifikasi': { icon: 'edit', surface: { backgroundColor: colors.neutralOrangeGray } },
+  'Perkiraan generik': { icon: 'info', surface: { backgroundColor: colors.neutralYellowGray } },
   'Tersimpan di perangkat': { icon: 'device', surface: { backgroundColor: colors.neutralYellowGray } },
   'Menunggu sinkronisasi': { icon: 'clock', surface: { backgroundColor: colors.neutralYellowGray } },
   'Sedang disinkronkan': { icon: 'refresh', surface: { backgroundColor: colors.neutralGreenGray } },
@@ -60,8 +63,9 @@ interface StatusChipProps {
 /** Status Chip — selalu ikon + teks + permukaan (tidak pernah warna saja). Ikon dekoratif. */
 export function StatusChip({ status, style }: StatusChipProps) {
   const spec = specs[status];
+  const borderRadius = useConcentricRadius(radius.chip);
   return (
-    <View style={[styles.chip, spec.surface, style]} accessible accessibilityRole="text" accessibilityLabel={status}>
+    <View style={[styles.chip, { borderRadius }, spec.surface, style]} accessible accessibilityRole="text" accessibilityLabel={status}>
       <Icon name={spec.icon} size={16} color={spec.iconColor ?? colors.labelPrimary} />
       <AppText variant="caption1Emphasized" style={styles.label}>{status}</AppText>
     </View>

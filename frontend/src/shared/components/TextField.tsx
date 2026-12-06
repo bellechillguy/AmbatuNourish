@@ -55,13 +55,17 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
       : state === 'focused'
         ? { borderColor: colors.brandGreen, borderWidth: 1.5 }
         : state === 'disabled'
-          ? { borderColor: colors.labelSecondary, borderWidth: 1.5 }
-          : { borderColor: colors.borderStrong, borderWidth: 1.5 };
+          ? { borderColor: colors.labelQuaternary, borderWidth: 1 }
+          : { borderColor: colors.borderInput, borderWidth: 1 };
 
   const a11yHint = error ?? helper;
 
+  const inputTextStyle = inputProps.multiline
+    ? typography.body
+    : { ...typography.body, lineHeight: undefined };
+
   const inputBox = (
-    <View style={[styles.input, borderStyle]}>
+    <View style={[styles.input, inputProps.multiline && styles.inputMultiline, borderStyle]}>
       {onPressField ? (
         <AppText variant="body" tone={value ? 'primary' : 'secondary'} style={styles.flex}>
           {value || placeholder}
@@ -84,7 +88,12 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
             setFocused(false);
             onBlur?.(e);
           }}
-          style={[typography.body, styles.flex, { color: disabled ? colors.labelSecondary : colors.labelPrimary }]}
+          style={[
+            inputTextStyle,
+            styles.textInput,
+            inputProps.multiline && styles.textInputMultiline,
+            { color: disabled ? colors.labelSecondary : colors.labelPrimary },
+          ]}
           maxFontSizeMultiplier={2}
           {...inputProps}
         />
@@ -145,7 +154,7 @@ export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function 
 const styles = StyleSheet.create({
   container: { gap: 6 },
   input: {
-    minHeight: 52,
+    minHeight: 50,
     backgroundColor: colors.neutralWhite,
     borderRadius: radius.field,
     flexDirection: 'row',
@@ -153,6 +162,14 @@ const styles = StyleSheet.create({
     gap: spacing.s,
     paddingHorizontal: 14,
   },
+  inputMultiline: { alignItems: 'flex-start', paddingVertical: 12 },
+  textInput: {
+    flex: 1,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  textInputMultiline: { textAlignVertical: 'top' },
   flex: { flex: 1 },
   helper: { flexDirection: 'row', gap: 6, alignItems: 'flex-start' },
   trailing: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
