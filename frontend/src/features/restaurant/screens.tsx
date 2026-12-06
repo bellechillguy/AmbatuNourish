@@ -255,7 +255,15 @@ export function RestaurantResultsScreen({
                   title={r.name}
                   subtitle={[r.distanceLabel, r.address].filter(Boolean).join(', ') || undefined}
                   leading={<Tile icon="restaurant" />}
-                  onPress={() => toast({ message: 'Membuka di Ambatueat menunggu kontrak mitra' })}
+                  onPress={() => {
+                    if (r.latitude != null && r.longitude != null) {
+                      void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${r.latitude},${r.longitude}`).catch(() => {
+                        toast({ message: 'Peta belum bisa dibuka' });
+                      });
+                    } else {
+                      toast({ message: 'Koordinat lokasi belum tersedia' });
+                    }
+                  }}
                 >
                   {r.matchedMenu ? <AppText variant="footnoteEmphasized">Menu terkait: {r.matchedMenu}</AppText> : null}
                 </ListRow>

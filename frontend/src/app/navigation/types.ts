@@ -2,7 +2,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-import type { ManualProductInput, MealSlot, QuantityUnit } from '../../shared/domain/types';
+import type { ManualProductInput, MealSlot, ProductSource, QuantityUnit } from '../../shared/domain/types';
 
 /** IA dari Figma `16. Handoff`: 5 tab, tiap tab punya stack sendiri; scanner/editor = modal. */
 
@@ -13,6 +13,8 @@ export type HomeStackParamList = {
 export type ProductStackParamList = {
   ProductSearch: undefined;
   SearchResults: { query: string; filter?: 'ALL' | 'OPEN_FOOD_FACTS' | 'USER_ENTERED' };
+  WalkingTrails: undefined;
+  WalkingTrailDetail: { id: string };
   RegionalFoods: undefined;
   RegionalFoodDetail: { id: string };
   Compare: undefined;
@@ -25,7 +27,7 @@ export type PlanStackParamList = {
         date?: string;
         addSlot?: MealSlot;
         /** Prefill J3 dengan produk (dari hasil penilaian F2). */
-        addProduct?: { id: string; name: string; quantity: number; unit: QuantityUnit; source: 'OPEN_FOOD_FACTS' | 'USER_ENTERED' };
+        addProduct?: { id: string; name: string; quantity: number; unit: QuantityUnit; source: ProductSource };
         /** Prefill J3 dengan favorit (dari I3 "Tambahkan ke rencana"). */
         addFavoriteId?: string;
         /** Penanda unik agar param baru selalu memicu sheet. */
@@ -79,9 +81,9 @@ export type RootStackParamList = {
   Lookup: { barcode: string };
   ProductNotFound: { barcode: string };
   // Produk & penilaian
-  ProductDetail: { productId: string };
+  ProductDetail: { productId: string; scannedBarcode?: string };
   AssessmentResult: { productId: string; quantity: number; unit: QuantityUnit };
-  ManualProductForm: { barcode?: string; name?: string; productId?: string } | undefined;
+  ManualProductForm: { barcode?: string; name?: string; productId?: string; prefill?: ManualProductInput } | undefined;
   ManualProductReview: { input: ManualProductInput; productId?: string };
   // Preferensi
   PreferenceEdit: { preferenceId?: string; onboarding?: boolean } | undefined;
@@ -99,6 +101,8 @@ export type RootStackParamList = {
   LogForm: LogFormParams;
   // Profil
   EditProfile: undefined;
+  ChangePassword: undefined;
+  AmbatufitLink: undefined;
   AccessibilitySettings: undefined;
   About: undefined;
   SyncStatus: undefined;

@@ -168,7 +168,7 @@ export function RegisterScreen() {
         onChangeText={setPassword}
         secureTextEntry={!showPassword}
         error={errors.password}
-        helper="Ketentuan kata sandi mengikuti layanan akun."
+        helper="Minimal 6 karakter."
         autoComplete="new-password"
         textContentType="newPassword"
         trailingIcon={showPassword ? 'eye-off' : 'eye'}

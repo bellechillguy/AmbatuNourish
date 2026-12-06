@@ -67,7 +67,10 @@ export function ProductSearchScreen() {
       </View>
 
       {!config.useMock ? (
-        <ListRow title="Makanan Daerah" subtitle="Katalog dari AmbatuEat" onPress={() => nav.navigate('RegionalFoods')} />
+        <View>
+          <ListRow title="Makanan Daerah" subtitle="Katalog dari AmbatuEat" onPress={() => nav.navigate('RegionalFoods')} />
+          <ListRow title="Jalur Kuliner" subtitle="Titik singgah dan makanan dari AmbatuEat" onPress={() => nav.navigate('WalkingTrails')} />
+        </View>
       ) : null}
 
       {recentOff.length ? (
