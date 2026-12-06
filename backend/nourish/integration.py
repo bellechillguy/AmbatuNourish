@@ -7,7 +7,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs
 
 from .api import Application
-from .common import ApiError, array, encode, identifier, invalid, missing, number, obj, pending, text
+from .common import ApiError, array, encode, identifier, integer, invalid, iso, missing, number, obj, pending, text, timestamp
 from .partner_http import JsonPartnerHttp, invalid_response, partner_error, unauthorized
 
 
@@ -21,11 +21,23 @@ def credentials(body):
     return {'email': email, 'password': password}
 
 
+def password_change(body):
+    current = body.get('currentPassword')
+    if not isinstance(current, str) or not 6 <= len(current) <= 256:
+        raise invalid('currentPassword', 'Masukkan kata sandi saat ini.')
+    new = body.get('newPassword')
+    if not isinstance(new, str) or not 6 <= len(new) <= 256:
+        raise invalid('newPassword', 'Kata sandi baru minimal 6 karakter.')
+    if current == new:
+        raise invalid('newPassword', 'Kata sandi baru harus berbeda dari kata sandi saat ini.')
+    return {'current_password': current, 'new_password': new}
+
+
 def user_profile(raw):
     raw = obj(raw)
     email = text(raw.get('email'), 'email', maximum=128)
-    # UserDTO AmbatuFit belum menyediakan nama tampilan.
-    return {'id': identifier(raw.get('id')), 'email': email, 'name': email.split('@', 1)[0] or email}
+    name = text(raw.get('display_name'), 'display_name', maximum=128, optional=True)
+    return {'id': identifier(raw.get('id')), 'email': email, 'name': name or email.split('@', 1)[0]}
 
 
 def food_summary(raw):
@@ -50,28 +62,195 @@ def food_variant(raw):
     }
 
 
+def walking_trail(raw):
+    raw = obj(raw)
+    stops = []
+    for item in array(raw.get('stops'), 'stops', 2, 30):
+        stop = obj(item)
+        stops.append({
+            'id': text(stop.get('id'), 'id', maximum=80),
+            'placeName': text(stop.get('place_name'), 'place_name', maximum=150),
+            'latitude': number(stop.get('latitude'), 'latitude', minimum=-90, maximum=90),
+            'longitude': number(stop.get('longitude'), 'longitude', minimum=-180, maximum=180),
+            'foodIds': [identifier(value) for value in array(stop.get('food_ids', []), 'food_ids', 0, 20)],
+        })
+    return {
+        'id': identifier(raw.get('id')), 'title': text(raw.get('title'), 'title', maximum=150),
+        'area': text(raw.get('area'), 'area', maximum=100),
+        'distanceM': integer(raw.get('distance_m'), 'distance_m', minimum=1, maximum=100000),
+        'stops': stops,
+    }
+
+
 class IntegrationApplication:
     def __init__(self, key, fit, eat):
         self.key = key.encode()
         self.fit = fit
         self.eat = eat
 
-    def identity(self, raw, *, token=None, body=None):
+    def fit_request(self, path, *, expected=200, **options):
         if not self.fit:
             raise pending()
-        login = body is not None
-        status, reply = self.fit.request(raw, method='POST' if login else 'GET', body=body, token=token)
-        if status != 200:
+        status, reply = self.fit.request(path, **options)
+        if status != expected:
+            if status in (400, 409) and path == '/auth/register':
+                raise invalid('email', 'Email sudah terdaftar. Silakan masuk.')
             raise partner_error(status, forwards_identity=True)
+        return reply
+
+    def identity(self, path, *, token=None, body=None, method='GET'):
+        reply = self.fit_request(path, method=method, body=body, token=token)
         try:
-            if login:
+            if path == '/auth/login':
                 reply = obj(reply)
                 jwt = text(reply.get('access_token'), 'access_token', maximum=4096)
                 if reply.get('token_type', 'bearer').lower() != 'bearer' or not re.fullmatch(r'[\w.~-]+', jwt, re.ASCII):
                     raise invalid_response()
                 return {'token': jwt, 'user': user_profile(reply.get('user'))}
+            if path == '/auth/logout':
+                reply = obj(reply)
+                if reply.get('revoked') is not True:
+                    raise invalid_response()
+                return {'status': 'logged_out'}
             return user_profile(reply)
         except (ApiError, AttributeError):
+            raise invalid_response() from None
+
+    def register(self, body):
+        account = credentials(body)
+        account['display_name'] = text(body.get('name'), 'name', maximum=128)
+        self.fit_request('/auth/register', expected=201, method='POST', body=account)
+        # Registration returns UserDTO. Obtain a session separately, once.
+        try:
+            return self.identity('/auth/login', method='POST',
+                                 body={key: account[key] for key in ('email', 'password')})
+        except ApiError:
+            raise ApiError(503, 'ACCOUNT_CREATED_LOGIN_REQUIRED',
+                           'Akun telah dibuat. Silakan masuk dengan email dan kata sandi Anda.') from None
+
+    def change_password(self, token, body):
+        payload = password_change(body)
+        if not self.fit:
+            raise pending()
+        status, _ = self.fit.request('/auth/change-password', method='POST', token=token, body=payload)
+        if status == 200:
+            return {'status': 'password_updated', 'message': 'Kata sandi berhasil diperbarui.'}
+        if status == 400:
+            raise invalid('currentPassword', 'Kata sandi saat ini tidak sesuai.')
+        if status == 422:
+            raise invalid('newPassword', 'Kata sandi baru harus berbeda dan minimal 6 karakter.')
+        raise partner_error(status, forwards_identity=True)
+
+    def _active_plan(self, token):
+        reply = self.fit_request('/plans', token=token)
+        try:
+            plans = [obj(plan) for plan in array(obj(reply).get('items'), 'items', 0, 10000)]
+            active = [plan for plan in plans if plan.get('status') == 'active']
+            if not active:
+                return None
+            # Sort parsed timestamps so differing timezone offsets compare correctly.
+            return max(active, key=lambda item: timestamp(item.get('updated_at'), 'updated_at'))
+        except ApiError:
+            raise invalid_response() from None
+
+    def nutrition_plan(self, token):
+        plan = self._active_plan(token)
+        if not plan:
+            return None
+        try:
+            targets = obj(plan.get('nutrition')).get('targets')
+            if targets is None:
+                return None
+            targets = obj(targets)
+            mapping = (
+                ('daily_calories_kcal', 'energy', 'Energi harian', 'kkal', 1000, 5000),
+                ('protein_g', 'protein', 'Protein harian', 'g', 20, 350),
+                ('carbs_g', 'carbohydrate', 'Karbohidrat harian', 'g', 50, 700),
+                ('fat_g', 'fat', 'Lemak harian', 'g', 20, 250),
+            )
+            display_targets, daily = [], {}
+            for field, key, label, unit, minimum, maximum in mapping:
+                value = integer(targets.get(field), field, minimum=minimum, maximum=maximum)
+                daily[key] = {'value': value, 'source': 'NUTRITION_PLAN'}
+                display_targets.append({'key': key, 'label': label, 'valueLabel': f'{value} {unit}'})
+            display = {
+                'sourceName': 'Ambatufit', 'planId': identifier(plan.get('id')),
+                'version': integer(plan.get('version'), 'version', minimum=1),
+                'receivedAt': iso(), 'checkedAt': iso(),
+                'updatedAt': timestamp(plan.get('updated_at'), 'updated_at'),
+                'targets': display_targets,
+            }
+            # Daily macro targets do not define sugar/sodium limits per portion.
+            return {'display': display, 'dailyTargets': daily}
+        except ApiError:
+            raise invalid_response() from None
+
+    def booking_offer(self, token):
+        plan = self._active_plan(token)
+        if not plan:
+            return None
+        safety_level = plan.get('safety_level', 'none')
+        if safety_level not in ('review_recommended', 'urgent'):
+            return None
+        profs_reply = self.fit_request('/professionals')
+        try:
+            profs = []
+            for item in array(obj(profs_reply).get('items'), 'items', 0, 100):
+                prof = obj(item)
+                if prof.get('is_active', True):
+                    profs.append({
+                        'id': identifier(prof.get('id')),
+                        'name': text(prof.get('display_name'), 'display_name', maximum=128),
+                        'specialty': text(prof.get('specialty'), 'specialty', maximum=64),
+                        'description': text(prof.get('description'), 'description', maximum=500, optional=True) or '',
+                    })
+            notes = [text(note, 'safety_notes', maximum=500)
+                     for note in array(plan.get('safety_notes', []), 'safety_notes', 0, 20)]
+            return {
+                'recommended': True,
+                'sourceName': 'Ambatufit',
+                'planId': identifier(plan.get('id')),
+                'safetyLevel': safety_level,
+                'safetyNotes': notes,
+                'professionals': profs,
+            }
+        except ApiError:
+            raise invalid_response() from None
+
+    def monitoring_entry(self, token, body):
+        note = text(body.get('wellbeing_note'), 'wellbeing_note', maximum=2000)
+        recorded_at = timestamp(body.get('recorded_at'), 'recorded_at')
+        meal_logs = array(body.get('meal_logs', []), 'meal_logs', 0, 30)
+        payload = {
+            'recorded_at': recorded_at,
+            'wellbeing_note': note,
+            'symptom_tags': [text(tag, 'symptom_tags', maximum=64)
+                             for tag in array(body.get('symptom_tags', []), 'symptom_tags', 0, 20)],
+            'meal_logs': [obj(item, 'meal_logs') for item in meal_logs],
+        }
+        reply = self.fit_request('/monitoring/entries', method='POST', token=token, body=payload)
+        try:
+            reply = obj(reply)
+            return {'id': identifier(reply.get('id')), 'recordedAt': timestamp(reply.get('recorded_at'), 'recorded_at')}
+        except ApiError:
+            raise invalid_response() from None
+
+    def walking_trails(self, query=None, trail_id=None):
+        if not self.eat:
+            raise pending()
+        path = '/walking-trails' + ('/' + trail_id if trail_id else '')
+        status, reply = self.eat.request(path, query=query)
+        if status != 200:
+            raise partner_error(status, forwards_missing=trail_id is not None)
+        try:
+            data = obj(reply).get('data')
+            if trail_id is None:
+                return [walking_trail(item) for item in array(data, 'data', 0, 100)]
+            trail = walking_trail(data)
+            if trail['id'] != trail_id:
+                raise invalid_response()
+            return trail
+        except ApiError:
             raise invalid_response() from None
 
     def regional_foods(self, query='', food_id=None):
@@ -103,12 +282,46 @@ class IntegrationApplication:
         if not hmac.compare_digest(presented, self.key):
             raise ApiError(403, 'INTEGRATION_FORBIDDEN', 'Akses integrasi ditolak.')
         if method == 'POST' and path == '/identity/login':
-            return self.identity('/auth/login', body=credentials(Application.parse_body(environ)))
-        if method == 'GET' and path == '/identity/me':
+            return self.identity('/auth/login', method='POST', body=credentials(Application.parse_body(environ)))
+        if method == 'POST' and path == '/identity/register':
+            return self.register(Application.parse_body(environ))
+        if path in ('/identity/me', '/identity/change-password', '/identity/logout',
+                    '/nutrition-plan', '/booking-offer', '/monitoring/entries'):
             scheme, _, token = environ.get('HTTP_AUTHORIZATION', '').partition(' ')
             if scheme.lower() != 'bearer' or not re.fullmatch(r'[\w.~-]{1,4096}', token, re.ASCII):
                 raise unauthorized()
-            return self.identity('/auth/me', token=token)
+            if method == 'GET' and path == '/nutrition-plan':
+                return self.nutrition_plan(token)
+            if method == 'GET' and path == '/booking-offer':
+                return self.booking_offer(token)
+            if method == 'POST' and path == '/monitoring/entries':
+                return self.monitoring_entry(token, Application.parse_body(environ))
+            if method == 'GET' and path == '/identity/me':
+                return self.identity('/auth/me', token=token)
+            if method == 'PUT' and path == '/identity/me':
+                body = Application.parse_body(environ)
+                return self.identity('/auth/me', token=token, method='PUT',
+                                     body={'display_name': text(body.get('name'), 'name', maximum=128)})
+            if method == 'POST' and path == '/identity/change-password':
+                return self.change_password(token, Application.parse_body(environ))
+            if method == 'POST' and path == '/identity/logout':
+                return self.identity('/auth/logout', method='POST', token=token)
+        if method == 'GET' and path == '/walking-trails':
+            try:
+                query = {key: values[-1] for key, values in
+                         parse_qs(environ.get('QUERY_STRING', ''), max_num_fields=8).items()}
+            except ValueError:
+                raise invalid('query') from None
+            area = text(query.get('area', '').strip(), 'area', maximum=100, optional=True)
+            limit = query.get('limit', '20')
+            if not re.fullmatch(r'[0-9]{1,3}', limit):
+                raise invalid('limit')
+            params = {'limit': integer(int(limit), 'limit', minimum=1, maximum=100)}
+            if area:
+                params['area'] = area
+            return self.walking_trails(params)
+        if method == 'GET' and path.startswith('/walking-trails/'):
+            return self.walking_trails(trail_id=identifier(path.removeprefix('/walking-trails/')))
         if method == 'GET' and path == '/regional-foods':
             try:
                 value = parse_qs(environ.get('QUERY_STRING', ''), max_num_fields=8).get('q', [''])[-1]
@@ -125,7 +338,10 @@ class IntegrationApplication:
             body = encode(payload).encode()
         except ApiError as e:
             status = e.status
-            body = encode({'code': e.code, 'message': str(e)}).encode()
+            payload = {'code': e.code, 'message': str(e)}
+            if e.field:
+                payload['field'] = e.field
+            body = encode(payload).encode()
         except (ValueError, UnicodeError):
             error = invalid_response()
             status = error.status
