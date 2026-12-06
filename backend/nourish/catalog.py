@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from .common import (ApiError, NUTRIENTS, basis_unit, choice, completeness, encode, facts,
                      invalid, iso, missing, new_id, obj, optional_fields, portion, text)
+from .generic_catalog import average_from_products, build_generic_product, find_preset, list_presets
 from .open_food_facts import barcode_value
 
 
@@ -77,6 +78,8 @@ class Catalog:
         row = conn.execute('SELECT body FROM external_products WHERE id = ?', (product_id,)).fetchone()
         if not row and owner is not None:
             row = conn.execute('SELECT body FROM personal_products WHERE owner = ? AND id = ?', (owner, product_id)).fetchone()
+        if not row and owner is not None:
+            row = conn.execute('SELECT body FROM generic_products WHERE owner = ? AND id = ?', (owner, product_id)).fetchone()
         if not row:
             raise missing()
         return self.freshness(json.loads(row['body']))
@@ -161,6 +164,92 @@ class Catalog:
                     (product_id, owner, record.get('barcode'), self.search_text(record), record['updatedAt'], encode(record)))
             except sqlite3.IntegrityError:
                 raise invalid('barcode', 'Barcode sudah dipakai oleh produk pribadi Anda.') from None
+        return record
+
+    @staticmethod
+    def generic_presets():
+        return list_presets()
+
+    def estimate_generic(self, owner, *, query='', preset_id=None, barcode=None, product_id=None):
+        base = None
+        if product_id:
+            try:
+                base = self.get(owner, product_id)
+            except ApiError:
+                if not (query.strip() or preset_id):
+                    raise
+        base_hint = f"{base['name']} {base.get('brand', '')}".strip() if base else ''
+        preset = find_preset(query or base_hint, preset_id)
+        search_terms = []
+        raw_name = query.strip() or (base['name'] if base else '')
+        tokens = [w for w in raw_name.split() if len(w) >= 3]
+        two_words = ' '.join(tokens[:2]) if len(tokens) >= 2 else ''
+        first_token = tokens[0] if tokens else ''
+        for candidate in (query.strip(), base['name'] if base else '', preset['searchQuery'] if preset else '', two_words, first_token):
+            if candidate and candidate not in search_terms:
+                search_terms.append(candidate)
+        if not search_terms:
+            raise invalid('query', 'Pilih kategori atau ketik jenis produk.')
+
+        target_basis = (
+            base['basis'] if base and base.get('basisKnown', True)
+            else preset['basis'] if preset else None
+        )
+        averaged = None
+        for term in search_terms:
+            try:
+                matches = self.search(owner, term, 'OPEN_FOOD_FACTS', 1, discover=self.provider is not None)
+            except ApiError:
+                matches = []
+            if base:
+                matches = [item for item in matches if item['id'] != base['id']]
+            averaged = average_from_products(matches, target_basis)
+            if averaged:
+                break
+
+        if not averaged and not preset and not base:
+            raise missing()
+        if not averaged and not preset:
+            raise missing()
+
+        basis = target_basis or (averaged[0] if averaged else preset['basis'])
+        avg_values = averaged[1] if averaged else {}
+        preset_values = preset['nutrientsPer100'] if preset else {}
+        base_values = base['nutrientsPer100'] if base and base.get('basisKnown', True) else {}
+        values = {}
+        for key in NUTRIENTS:
+            if base_values.get(key) is not None:
+                values[key] = base_values[key]
+            elif avg_values.get(key) is not None:
+                values[key] = avg_values[key]
+            elif preset_values.get(key) is not None:
+                values[key] = preset_values[key]
+            else:
+                values[key] = None
+
+        serving = (base.get('serving') if base else None) or (averaged[2] if averaged else None) or (preset['serving'] if preset else None)
+        scanned = barcode_value(barcode) if barcode not in (None, '') else (base.get('barcode') if base else None)
+        if base:
+            display_name = f"{base['name']} (perkiraan generik)"
+        elif preset:
+            display_name = f"{preset['name']} (perkiraan generik)"
+        else:
+            display_name = f"{query.strip()} (perkiraan generik)"
+        label = preset['name'] if preset else (base['name'] if base else query.strip())
+        record = build_generic_product(
+            display_name, basis, values, serving=serving,
+            method='CATALOG_AVERAGE' if averaged else 'CATEGORY_PRESET',
+            category_name=label,
+            sample_count=averaged[3] if averaged else 0,
+            sample_names=averaged[4] if averaged else (),
+            scanned_barcode=scanned,
+        )
+        if base and base.get('brand'):
+            record['brand'] = base['brand']
+
+        with self.db.connection(write=True) as conn:
+            conn.execute('INSERT INTO generic_products (id, owner, created_at, body) VALUES (?, ?, ?, ?)',
+                         (record['id'], owner, record['createdAt'], encode(record)))
         return record
 
     def delete_manual(self, owner, product_id):
