@@ -44,19 +44,22 @@ type Values = Record<NutrientKey, string>;
 export function ManualProductFormScreen({
   route,
 }: {
-  route: { params?: { barcode?: string; name?: string; productId?: string } };
+  route: { params?: { barcode?: string; name?: string; productId?: string; prefill?: ManualProductInput } };
 }) {
   const nav = useRootNav();
   const toast = useToast();
   const params = route.params ?? {};
+  const prefill = params.prefill;
   const editing = !!params.productId;
 
-  const [name, setName] = useState(params.name ?? '');
-  const [brand, setBrand] = useState('');
-  const [barcode, setBarcode] = useState(params.barcode ?? '');
-  const [basis, setBasis] = useState<FoodBasis>('MASS');
-  const [serving, setServing] = useState('');
-  const [values, setValues] = useState<Values>(() => Object.fromEntries(FIELDS.map((k) => [k, ''])) as Values);
+  const [name, setName] = useState(prefill?.name ?? params.name ?? '');
+  const [brand, setBrand] = useState(prefill?.brand ?? '');
+  const [barcode, setBarcode] = useState(prefill?.barcode ?? params.barcode ?? '');
+  const [basis, setBasis] = useState<FoodBasis>(prefill?.basis ?? 'MASS');
+  const [serving, setServing] = useState(toInputText(prefill?.serving?.quantity));
+  const [values, setValues] = useState<Values>(() =>
+    Object.fromEntries(FIELDS.map((k) => [k, toInputText(prefill?.nutrientsPer100?.[k])])) as Values,
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);

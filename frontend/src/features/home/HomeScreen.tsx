@@ -45,7 +45,7 @@ export function HomeScreen() {
     });
 
   return (
-    <Screen inTabs gap={spacing.xl}>
+    <Screen inTabs showHeaderGradient gap={spacing.xl}>
       <View style={styles.intro}>
         <View style={styles.brandRow}>
           <AppText variant="subheadlineEmphasized" style={styles.wordmark}>AmbatuNourish</AppText>
@@ -124,17 +124,20 @@ export function HomeScreen() {
 
       <View style={styles.section}>
         <SectionHeader title="Rencana hari ini" actionLabel="Kalender" onAction={() => openCalendar()} />
-        {SLOT_ORDER.map((slot) => (
-          <SlotRow
-            key={slot}
-            slot={slot}
-            entry={todaysPlans.find((plan) => plan.slot === slot)}
-            online={online}
-            onAdd={() => openCalendar(slot)}
-            onOpen={(id) => nav.navigate('PlanDetail', { planId: id })}
-            onMarkConsumed={(id) => nav.navigate('PlanDetail', { planId: id, markConsumed: true })}
-          />
-        ))}
+        <View style={styles.slotCard}>
+          {SLOT_ORDER.map((slot, index) => (
+            <SlotRow
+              key={slot}
+              slot={slot}
+              entry={todaysPlans.find((plan) => plan.slot === slot)}
+              online={online}
+              last={index === SLOT_ORDER.length - 1}
+              onAdd={() => openCalendar(slot)}
+              onOpen={(id) => nav.navigate('PlanDetail', { planId: id })}
+              onMarkConsumed={(id) => nav.navigate('PlanDetail', { planId: id, markConsumed: true })}
+            />
+          ))}
+        </View>
       </View>
     </Screen>
   );
@@ -171,6 +174,7 @@ function SlotRow({
   slot,
   entry,
   online,
+  last = false,
   onAdd,
   onOpen,
   onMarkConsumed,
@@ -178,6 +182,7 @@ function SlotRow({
   slot: MealSlot;
   entry?: MealPlanEntry;
   online: boolean;
+  last?: boolean;
   onAdd: () => void;
   onOpen: (id: string) => void;
   onMarkConsumed: (id: string) => void;
@@ -188,7 +193,7 @@ function SlotRow({
         onPress={onAdd}
         accessibilityRole="button"
         accessibilityLabel={`Tambah rencana ${SLOT_LABEL[slot]}`}
-        style={({ pressed }) => [styles.slot, styles.emptySlot, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.slot, last && styles.slotLast, styles.emptySlot, pressed && styles.pressed]}
       >
         <AppText variant="subheadlineEmphasized" style={styles.flex}>{SLOT_LABEL[slot]}</AppText>
         <Icon name="plus" size={20} color={colors.brandGreen} />
@@ -202,7 +207,7 @@ function SlotRow({
   const showSync = entry.syncStatus === 'FAILED' || (!online && entry.syncStatus !== 'SYNCED');
 
   return (
-    <View style={styles.slot}>
+    <View style={[styles.slot, last && styles.slotLast]}>
       <Pressable
         onPress={() => onOpen(entry.id)}
         accessibilityRole="button"
@@ -235,13 +240,19 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   intro: { paddingTop: spacing.xs, gap: spacing.s },
   brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.s },
-  wordmark: { flexShrink: 1, letterSpacing: -0.3 },
-  syncButton: { borderWidth: 1, borderColor: colors.borderStrong },
+  wordmark: { flexShrink: 1 },
+  syncButton: { backgroundColor: colors.neutralWhite },
   quickActions: { flexDirection: 'row', gap: spacing.s },
   stack: { flexDirection: 'column' },
   primaryAction: { flex: 1.15 },
   secondaryAction: { flex: 1 },
-  section: { gap: spacing.xs },
+  section: { gap: spacing.s },
+  slotCard: {
+    backgroundColor: colors.neutralWhite,
+    borderRadius: radius.verdict,
+    paddingHorizontal: spacing.l,
+    paddingVertical: spacing.xs,
+  },
   intake: { backgroundColor: colors.neutralGreenGray, padding: spacing.l, borderRadius: radius.verdict, gap: spacing.s },
   emptyHint: { marginTop: spacing.xs },
   figures: { flexDirection: 'row', gap: spacing.m },
@@ -252,6 +263,7 @@ const styles = StyleSheet.create({
   intakeFooter: { flexDirection: 'row', alignItems: 'center', gap: spacing.s, flexWrap: 'wrap' },
   detailLine: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.s },
   slot: { borderBottomWidth: 1, borderBottomColor: colors.labelQuaternary },
+  slotLast: { borderBottomWidth: 0 },
   emptySlot: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: spacing.s, paddingVertical: spacing.s },
   entry: { minHeight: MIN_TOUCH, flexDirection: 'row', alignItems: 'center', gap: spacing.m, paddingVertical: spacing.m },
   slotText: { flex: 1, minWidth: 0, gap: spacing.xxs },
