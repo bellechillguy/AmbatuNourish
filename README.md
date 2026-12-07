@@ -106,9 +106,28 @@ umask 077 && cp .env.example .env
 docker compose up -d --build --wait
 ```
 
-Di Cloudflare Tunnel, arahkan path `^/(api(/.*)?|health|docs/?|openapi[.]json)$` pada hostname `stb.stei.fun` ke `http://localhost:80` di atas rule aaPanel (port `1122`). Di STB yang sudah berjalan, `ambatunourish-deploy.timer` mengecek pembaruan branch `backend` setiap dua menit (log ada di `journalctl -u ambatunourish-deploy.service -f`).
+Di Cloudflare Tunnel, buat aturan **Published application** untuk hostname `stb.stei.fun` dengan service `http://localhost:80` dan path `^/(api(/.*)?|health|docs/?|openapi[.]json)$`, di atas rule aaPanel (port `1122`). [Routing Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/concepts/routing/). Di STB yang sudah berjalan, `ambatunourish-deploy.timer` mengecek pembaruan branch `backend` setiap dua menit (log ada di `journalctl -u ambatunourish-deploy.service -f`).
 
-Jika perlu cadangan database SQLite sebelum upgrade atau perubahan migrasi:
+```sh
+docker compose up -d --build --wait core gateway
+docker compose ps
+curl -gfsS 'http://[::1]/health'
+curl -fsS https://stb.stei.fun/health
+```
+
+Untuk host tanpa timer, jalankan `git pull --ff-only origin backend` dari folder repo lalu ulangi perintah Compose.
+
+| Hasil deployment | URL |
+| --- | --- |
+| Base URL | `https://stb.stei.fun/api/v1` |
+| Swagger UI | `https://stb.stei.fun/docs` |
+| Spesifikasi OpenAPI | `https://stb.stei.fun/openapi.json` |
+| Health check | `https://stb.stei.fun/health` |
+| Repo dan dokumentasi | [AmbatuNourish](https://github.com/bellechillguy/AmbatuNourish/blob/main/backend/API.md) |
+
+Untuk membuka API publik dari Expo, gunakan `EXPO_PUBLIC_API_URL=https://stb.stei.fun/api/v1` di `frontend/.env` dan mulai ulang Metro. `/api` lama tetap bisa dipakai klien yang sudah terpasang. Login dengan akun AmbatuFit memerlukan konfigurasi layanan integrasi di bawah ini. Pengujian akun lokal memakai override development dan volume sendiri.
+
+Migration SQL pada `backend/nourish/migrations` berjalan berurutan dan atomik saat startup. Sebelum upgrade, buat cadangan dengan SQLite online backup. Uji pemulihan pada volume staging. Untuk rollback skema, hentikan backend, pulihkan cadangan lengkap sebelum upgrade ke volume terpisah, lalu gunakan image versi yang sesuai.
 
 ```sh
 docker compose exec core python -c 'import sqlite3; a=sqlite3.connect("/data/nourish.sqlite3"); b=sqlite3.connect("/tmp/nourish-backup.sqlite3"); a.backup(b); b.close(); a.close()'
