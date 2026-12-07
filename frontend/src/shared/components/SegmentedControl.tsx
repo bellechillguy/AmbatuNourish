@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { MIN_TOUCH, colors, radius, spacing } from '../theme';
+import { MIN_TOUCH, colors, concentricRadius, radius, spacing } from '../theme';
 import { AppText } from './AppText';
 
 interface SegmentedControlProps<T extends string> {
@@ -57,7 +57,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: concentricRadius(radius.field, 3),
     borderWidth: 1,
     borderColor: 'transparent',
   },

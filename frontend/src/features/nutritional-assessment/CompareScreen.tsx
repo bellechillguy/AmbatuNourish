@@ -19,6 +19,7 @@ import {
   Screen,
   Skeleton,
   StatusChip,
+  SurfaceRadiusProvider,
   Tile,
   TopAppBar,
   outcomeChip,
@@ -215,7 +216,13 @@ function CompareTable({
         {data.map((c) => (
           <View key={c.productId} style={[styles.col, styles.cell, tint(c)]}>
             <AppText variant="caption1Emphasized" align="right">
-              {c.source === 'USER_ENTERED' ? 'Belum diverifikasi' : c.completeness === 'COMPLETE' ? 'Lengkap' : 'Tidak lengkap'}
+              {c.source === 'GENERIC_ESTIMATE'
+                ? 'Perkiraan generik'
+                : c.source === 'USER_ENTERED'
+                  ? 'Belum diverifikasi'
+                  : c.completeness === 'COMPLETE'
+                    ? 'Lengkap'
+                    : 'Tidak lengkap'}
             </AppText>
           </View>
         ))}
@@ -248,30 +255,32 @@ function MiniChip({ outcome }: { outcome?: AssessmentOutcome }) {
 function CompareCard({ col, muted, onRemove }: { col: ComparisonColumn; muted: boolean; onRemove: () => void }) {
   return (
     <View style={[styles.card, muted && { backgroundColor: colors.neutralYellowGray }]}>
-      <View style={styles.cardHeader}>
-        <AppText variant="headline" style={styles.flex}>
-          {col.name}
-        </AppText>
-        <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`Hapus ${col.name} dari perbandingan`} hitSlop={8}>
-          <Icon name="close" size={20} />
-        </Pressable>
-      </View>
-      <AppText variant="footnote" tone="secondary">
-        per 100 {basisUnit(col.basis)}
-      </AppText>
-      {ROWS.map((k) => (
-        <View key={k} style={styles.cardRow}>
-          <AppText variant="body">{NUTRIENT_LABEL[k]}</AppText>
-          {col.values[k] === null ? (
-            <AppText variant="footnoteItalic" tone="secondary">
-              Tidak tersedia
-            </AppText>
-          ) : (
-            <AppText variant="headline">{formatNutrient(k, col.values[k] as number)}</AppText>
-          )}
+      <SurfaceRadiusProvider radius={radius.surface} padding={spacing.l} borderWidth={1}>
+        <View style={styles.cardHeader}>
+          <AppText variant="headline" style={styles.flex}>
+            {col.name}
+          </AppText>
+          <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`Hapus ${col.name} dari perbandingan`} hitSlop={8}>
+            <Icon name="close" size={20} />
+          </Pressable>
         </View>
-      ))}
-      {col.outcome && !muted ? <StatusChip status={outcomeChip[col.outcome]} /> : null}
+        <AppText variant="footnote" tone="secondary">
+          per 100 {basisUnit(col.basis)}
+        </AppText>
+        {ROWS.map((k) => (
+          <View key={k} style={styles.cardRow}>
+            <AppText variant="body">{NUTRIENT_LABEL[k]}</AppText>
+            {col.values[k] === null ? (
+              <AppText variant="footnoteItalic" tone="secondary">
+                Tidak tersedia
+              </AppText>
+            ) : (
+              <AppText variant="headline">{formatNutrient(k, col.values[k] as number)}</AppText>
+            )}
+          </View>
+        ))}
+        {col.outcome && !muted ? <StatusChip status={outcomeChip[col.outcome]} /> : null}
+      </SurfaceRadiusProvider>
     </View>
   );
 }

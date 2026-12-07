@@ -15,6 +15,7 @@ interface SessionContextValue {
   /** clearLocal=true → hapus data lokal (termasuk perubahan belum tersinkron). */
   logout(opts?: { clearLocal?: boolean }): Promise<void>;
   updateProfile(name: string): Promise<void>;
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
   /** Setelah registrasi, tampilkan A3 sebelum masuk ke tab. */
   justRegistered: boolean;
   finishOnboarding(): void;
@@ -78,7 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
           await identityService.logout();
         } catch (error) {
-          // AmbatuFit belum punya endpoint pencabutan JWT. Akhiri sesi di perangkat.
+          // Akhiri sesi lokal saat offline, token kedaluwarsa, atau integrasi belum dikonfigurasi.
           if (!(error instanceof AppError) || !['OFFLINE', 'TIMEOUT', 'UNAUTHORIZED', 'CONTRACT_PENDING'].includes(error.kind)) throw error;
         }
         setJustRegistered(false);
@@ -89,6 +90,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (!session) return;
         const user = await identityService.updateProfile(session.user.id, { name });
         await persist({ ...session, user });
+      },
+      async changePassword(currentPassword, newPassword) {
+        if (!session) return;
+        await identityService.changePassword({ currentPassword, newPassword });
+        try {
+          const next = await identityService.login(session.user.email, newPassword);
+          await persist(next);
+        } catch {
+          await persist(null);
+        }
       },
       finishOnboarding() {
         setJustRegistered(false);

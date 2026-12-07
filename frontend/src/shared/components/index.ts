@@ -1,6 +1,7 @@
 export * from './AppText';
 export * from './Banner';
 export * from './Button';
+export * from './concentric';
 export * from './Icon';
 export * from './Layout';
 export * from './NutrientRow';

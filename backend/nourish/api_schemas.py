@@ -32,7 +32,7 @@ OPTIONAL_NUMBER = {'type': ['number', 'null'], 'minimum': 0}
 EMAIL = {'type': 'string', 'format': 'email', 'maxLength': 254}
 BOOL = {'type': 'boolean'}
 BASIS = enum('MASS', 'VOLUME')
-SOURCE = enum('USER_ENTERED', 'OPEN_FOOD_FACTS')
+SOURCE = enum('USER_ENTERED', 'OPEN_FOOD_FACTS', 'GENERIC_ESTIMATE')
 COMPLETENESS = enum('COMPLETE', 'INCOMPLETE', 'INSUFFICIENT')
 OUTCOME = enum('COCOK', 'KURANG_COCOK', 'BELUM_DAPAT_DINILAI')
 VERIFICATION = enum('VERIFIED', 'UNVERIFIED')
@@ -72,7 +72,7 @@ SCHEMAS = {
                      'status', 'service', 'apiVersion'),
     'Login': fields({'email': EMAIL, 'password': {'type': 'string', 'minLength': 1, 'maxLength': 256}}, 'email', 'password'),
     'Register': fields({'name': STRING, 'email': EMAIL,
-                       'password': {'type': 'string', 'minLength': 8, 'maxLength': 256}}, 'name', 'email', 'password'),
+                       'password': {'type': 'string', 'minLength': 6, 'maxLength': 256}}, 'name', 'email', 'password'),
     'Profile': fields({'id': ID_SCHEMA, 'name': STRING, 'email': EMAIL}, 'id', 'name', 'email'),
     'Session': fields({'token': STRING, 'user': ref('Profile')}, 'token', 'user'),
     'NutrientInput': fields(NUTRIENT_FIELDS),
@@ -85,6 +85,13 @@ SCHEMAS = {
         'missingFields': NUTRIENT_LIST, 'source': SOURCE, 'completeness': COMPLETENESS,
         'verification': VERIFICATION, 'nutrientsPer100': ref('NutrientFacts'), 'isStale': BOOL,
         'createdAt': TIMESTAMP, 'updatedAt': TIMESTAMP, 'fetchedAt': TIMESTAMP,
+        'genericEstimate': fields({
+            'method': enum('CATALOG_AVERAGE', 'CATEGORY_PRESET'),
+            'categoryName': STRING,
+            'sampleCount': COUNT,
+            'sampleNames': many(STRING),
+            'scannedBarcode': BARCODE,
+        }, 'method'),
         'provenance': fields({'externalId': STRING, 'sourceUrl': {'type': 'string', 'format': 'uri'},
                              'sourceVersion': STRING, 'sourceUpdatedAt': TIMESTAMP, 'sourceBasis': STRING},
                             'externalId', 'sourceUrl'),

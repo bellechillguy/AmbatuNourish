@@ -27,7 +27,7 @@ export const SearchField = forwardRef<TextInputInstance, TextInputProps & { onPr
           value={value}
           placeholder={placeholder}
           placeholderTextColor={colors.labelSecondary}
-          style={[typography.body, styles.flex, { color: colors.labelPrimary }]}
+          style={[typography.body, styles.searchInput, { color: colors.labelPrimary }]}
           returnKeyType="search"
           accessibilityLabel={placeholder}
           clearButtonMode="while-editing"
@@ -60,11 +60,18 @@ export function ProductRow({
   compact?: boolean;
 }) {
   const user = product.source === 'USER_ENTERED';
+  const generic = product.source === 'GENERIC_ESTIMATE';
   const subtitle = product.brand
     ? `${product.brand}${product.sizeLabel ? ` (${product.sizeLabel})` : ''}`
     : product.sizeLabel;
-  const chip = user ? 'Belum diverifikasi' : product.completeness !== 'COMPLETE' ? completenessChip[product.completeness] : undefined;
-  const sourceLabel = user ? 'Dimasukkan oleh Anda' : 'Open Food Facts';
+  const chip = generic
+    ? 'Perkiraan generik'
+    : user
+      ? 'Belum diverifikasi'
+      : product.completeness !== 'COMPLETE'
+        ? completenessChip[product.completeness]
+        : undefined;
+  const sourceLabel = generic ? 'Perkiraan rata-rata kategori' : user ? 'Dimasukkan oleh Anda' : 'Open Food Facts';
   return (
     <ListRow
       title={product.name}
@@ -97,6 +104,21 @@ export function sizeLine(p: Product): string {
 
 /** Baris provenance (Open Food Facts vs Dimasukkan oleh Anda). */
 export function ProvenanceLine({ product }: { product: Product }) {
+  if (product.source === 'GENERIC_ESTIMATE') {
+    const meta = product.genericEstimate;
+    const detail =
+      meta?.method === 'CATALOG_AVERAGE' && meta.sampleCount
+        ? `Perkiraan generik dari rata-rata ${meta.sampleCount} produk di Open Food Facts${meta.sampleNames?.length ? ` (${meta.sampleNames.join(', ')})` : ''}, belum diverifikasi`
+        : `Perkiraan generik kategori ${meta?.categoryName ?? 'umum'} (rata-rata referensi), belum diverifikasi`;
+    return (
+      <View style={styles.row6}>
+        <Icon name="info" size={16} />
+        <AppText variant="footnote" tone="secondary" style={styles.flex}>
+          {detail}
+        </AppText>
+      </View>
+    );
+  }
   if (product.source === 'USER_ENTERED') {
     return (
       <View style={styles.row6}>
@@ -162,19 +184,26 @@ export { NUTRIENT_LABEL };
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  searchInput: {
+    flex: 1,
+    lineHeight: undefined,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
   search: {
-    minHeight: 52,
+    minHeight: 50,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingLeft: spacing.m,
     paddingRight: 14,
-    borderWidth: 1.5,
-    borderColor: colors.borderStrong,
-    borderRadius: radius.surface,
+    borderWidth: 1,
+    borderColor: colors.borderInput,
+    borderRadius: radius.field,
     backgroundColor: colors.neutralWhite,
   },
-  searchFocused: { borderColor: colors.brandGreen },
+  searchFocused: { borderColor: colors.brandGreen, borderWidth: 1.5 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.s, flexWrap: 'wrap', marginTop: spacing.xxs },
   row6: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
 });

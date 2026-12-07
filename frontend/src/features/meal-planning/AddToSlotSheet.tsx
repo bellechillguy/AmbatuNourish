@@ -8,7 +8,7 @@ import { StyleSheet, View } from 'react-native';
 import { errorMessage } from '../../shared/api/errors';
 import { AppText, BottomSheet, Button, FilterChip, RadioRow, StatusChip, outcomeChip, useToast } from '../../shared/components';
 import { SLOT_LABEL, SLOT_ORDER } from '../../shared/domain/nutrients';
-import type { FavoriteMeal, MealItem, MealSlot, ProductSummary } from '../../shared/domain/types';
+import type { FavoriteMeal, MealItem, MealSlot, ProductSource, ProductSummary } from '../../shared/domain/types';
 import { useCatalogLocal } from '../../shared/state/CatalogLocalProvider';
 import { useSession } from '../../shared/state/SessionProvider';
 import { newId } from '../../shared/sync/queue';
@@ -24,7 +24,7 @@ export interface PrefillProduct {
   name: string;
   quantity: number;
   unit: 'g' | 'ml';
-  source: 'OPEN_FOOD_FACTS' | 'USER_ENTERED';
+  source: ProductSource;
 }
 
 export function AddToSlotSheet({

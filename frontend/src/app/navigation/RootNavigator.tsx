@@ -21,6 +21,7 @@ import {
   ProductNotFoundScreen,
   ScannerScreen,
 } from '../../features/scanner/screens';
+import { WalkingTrailDetailScreen, WalkingTrailsScreen } from '../../features/food-catalog/WalkingTrailScreens';
 import { ProductSearchScreen } from '../../features/food-catalog/ProductSearchScreen';
 import { SearchResultsScreen } from '../../features/food-catalog/SearchResultsScreen';
 import { ProductDetailScreen } from '../../features/food-catalog/ProductDetailScreen';
@@ -47,6 +48,8 @@ import { SummaryHomeScreen } from '../../features/consumption-history/SummaryHom
 import {
   AboutScreen,
   AccessibilitySettingsScreen,
+  AmbatufitLinkScreen,
+  ChangePasswordScreen,
   EditProfileScreen,
   ProfileScreen,
 } from '../../features/profile/screens';
@@ -97,6 +100,8 @@ function ProductTab() {
     <ProductStack.Navigator screenOptions={options}>
       <ProductStack.Screen name="ProductSearch" component={ProductSearchScreen} />
       <ProductStack.Screen name="SearchResults" component={SearchResultsScreen} />
+      <ProductStack.Screen name="WalkingTrails" component={WalkingTrailsScreen} />
+      <ProductStack.Screen name="WalkingTrailDetail" component={WalkingTrailDetailScreen} />
       <ProductStack.Screen name="RegionalFoods" component={RegionalFoodsScreen} />
       <ProductStack.Screen name="RegionalFoodDetail" component={RegionalFoodDetailScreen} />
       <ProductStack.Screen name="Compare" component={CompareScreen} />
@@ -197,6 +202,8 @@ export function RootNavigator() {
             <Root.Screen name="LogSource" component={LogSourceScreen} />
             <Root.Screen name="LogForm" component={LogFormScreen} />
             <Root.Screen name="EditProfile" component={EditProfileScreen} />
+            <Root.Screen name="ChangePassword" component={ChangePasswordScreen} />
+            <Root.Screen name="AmbatufitLink" component={AmbatufitLinkScreen} />
           </Root.Group>
         </>
       )}

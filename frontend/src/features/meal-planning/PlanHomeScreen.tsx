@@ -15,6 +15,7 @@ import {
   Skeleton,
   StatusChip,
   SubNavigation,
+  SurfaceRadiusProvider,
   Tile,
   outcomeChip,
   syncChip,
@@ -220,26 +221,28 @@ function PlanEntryRow({
 
   return (
     <View style={[styles.planRow, consumed && styles.entryConsumed]}>
-      <Pressable
-        onPress={onOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`${entry.title}, ${status}, ${portions}`}
-        style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
-      >
-        <Icon name={consumed ? 'consumed' : 'planned'} size={22} color={colors.brandGreen} />
-        <View style={styles.flex}>
-          <AppText variant="subheadlineEmphasized">{entry.title}</AppText>
-          <AppText variant="footnote" tone="secondary">{status} · {portions}</AppText>
-        </View>
-        <Icon name="chev-right" size={18} color={colors.labelSecondary} />
-      </Pressable>
-      {needsSync || (!consumed && (entry.outcome || canMarkConsumed)) ? (
-        <View style={styles.entryActions}>
-          {needsSync ? <StatusChip status={syncChip[entry.syncStatus]} /> : null}
-          {!consumed && entry.outcome ? <StatusChip status={outcomeChip[entry.outcome]} /> : null}
-          {!consumed && canMarkConsumed ? <ActionLink label="Tandai dikonsumsi" chevron={false} onPress={onMarkConsumed} /> : null}
-        </View>
-      ) : null}
+      <SurfaceRadiusProvider radius={radius.surface} padding={spacing.m}>
+        <Pressable
+          onPress={onOpen}
+          accessibilityRole="button"
+          accessibilityLabel={`${entry.title}, ${status}, ${portions}`}
+          style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
+        >
+          <Icon name={consumed ? 'consumed' : 'planned'} size={22} color={colors.brandGreen} />
+          <View style={styles.flex}>
+            <AppText variant="subheadlineEmphasized">{entry.title}</AppText>
+            <AppText variant="footnote" tone="secondary">{status} · {portions}</AppText>
+          </View>
+          <Icon name="chev-right" size={18} color={colors.labelSecondary} />
+        </Pressable>
+        {needsSync || (!consumed && (entry.outcome || canMarkConsumed)) ? (
+          <View style={styles.entryActions}>
+            {needsSync ? <StatusChip status={syncChip[entry.syncStatus]} /> : null}
+            {!consumed && entry.outcome ? <StatusChip status={outcomeChip[entry.outcome]} /> : null}
+            {!consumed && canMarkConsumed ? <ActionLink label="Tandai dikonsumsi" chevron={false} onPress={onMarkConsumed} /> : null}
+          </View>
+        ) : null}
+      </SurfaceRadiusProvider>
     </View>
   );
 }

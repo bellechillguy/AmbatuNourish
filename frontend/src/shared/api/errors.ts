@@ -13,6 +13,7 @@ export type AppErrorKind =
   | 'PARTNER_UNAVAILABLE'
   | 'SERVER'
   | 'CONTRACT_PENDING'
+  | 'ACCOUNT_CREATED_LOGIN_REQUIRED'
   | 'UNKNOWN';
 
 export class AppError extends Error {
@@ -38,6 +39,8 @@ export function toAppError(e: unknown): AppError {
 export function errorMessage(e: unknown): string {
   const err = toAppError(e);
   switch (err.kind) {
+    case 'ACCOUNT_CREATED_LOGIN_REQUIRED':
+      return 'Akun telah dibuat. Silakan masuk dengan email dan kata sandi Anda.';
     case 'OFFLINE':
       return 'Tidak dapat terhubung. Periksa koneksi Anda.';
     case 'TIMEOUT':

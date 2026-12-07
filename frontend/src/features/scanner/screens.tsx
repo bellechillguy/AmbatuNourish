@@ -19,14 +19,18 @@ import {
   BottomSheet,
   Bullet,
   Button,
+  FilterChip,
   Icon,
   IconButton,
   Screen,
+  SectionHeader,
   Skeleton,
   StatusChip,
+  SurfaceRadiusProvider,
   TextField,
   TopAppBar,
 } from '../../shared/components';
+import { useAsync } from '../../shared/state/useAsync';
 import { useCatalogLocal } from '../../shared/state/CatalogLocalProvider';
 import { useUiPrefs } from '../../shared/state/PreferencesUiProvider';
 import { colors, radius, spacing } from '../../shared/theme';
@@ -210,17 +214,19 @@ export function ScannerScreen() {
 
         {unreadable ? (
           <View style={styles.unreadablePanel} accessibilityLiveRegion="polite">
-            <View style={styles.row8}>
-              <Icon name="alert" size={20} />
-              <AppText variant="headline">Barcode belum terbaca</AppText>
-            </View>
-            <Bullet>Dekatkan atau jauhkan ponsel perlahan</Bullet>
-            <Bullet>Pastikan cahaya cukup, nyalakan lampu bila perlu</Bullet>
-            <Bullet>Luruskan kemasan yang melengkung</Bullet>
-            <View style={styles.row8}>
-              <Button label="Ketik kode" type="secondary" onPress={() => setManualOpen(true)} style={styles.flex} />
-              <Button label="Coba lagi" onPress={retry} style={styles.flex} />
-            </View>
+            <SurfaceRadiusProvider radius={16} padding={spacing.l}>
+              <View style={styles.row8}>
+                <Icon name="alert" size={20} />
+                <AppText variant="headline">Barcode belum terbaca</AppText>
+              </View>
+              <Bullet>Dekatkan atau jauhkan ponsel perlahan</Bullet>
+              <Bullet>Pastikan cahaya cukup, nyalakan lampu bila perlu</Bullet>
+              <Bullet>Luruskan kemasan yang melengkung</Bullet>
+              <View style={styles.row8}>
+                <Button label="Ketik kode" type="secondary" onPress={() => setManualOpen(true)} style={styles.flex} />
+                <Button label="Coba lagi" onPress={retry} style={styles.flex} />
+              </View>
+            </SurfaceRadiusProvider>
           </View>
         ) : (
           <>
@@ -430,14 +436,44 @@ export function LookupScreen({ route }: { route: { params: { barcode: string } }
 export function ProductNotFoundScreen({ route }: { route: { params: { barcode: string } } }) {
   const nav = useRootNav();
   const goSearch = useGoToProductSearch();
+  const { rememberProduct } = useCatalogLocal();
   const { barcode } = route.params;
+  const presets = useAsync(() => catalogService.listGenericPresets(), []);
+  const [categoryQuery, setCategoryQuery] = useState('');
+  const [estimating, setEstimating] = useState<string | null>(null);
+  const [estimateError, setEstimateError] = useState<string | null>(null);
+
+  const estimate = async (opts: { presetId?: string; query?: string; key: string }) => {
+    setEstimateError(null);
+    setEstimating(opts.key);
+    try {
+      const product = await catalogService.estimateGeneric({
+        presetId: opts.presetId,
+        query: opts.query,
+        barcode,
+      });
+      rememberProduct(product);
+      nav.replace('ProductDetail', { productId: product.id, scannedBarcode: barcode });
+    } catch (e) {
+      const err = toAppError(e);
+      setEstimateError(
+        err.kind === 'NOT_FOUND'
+          ? 'Kategori belum dikenali. Pilih salah satu kategori cepat atau tambahkan produk manual.'
+          : errorMessage(err),
+      );
+    } finally {
+      setEstimating(null);
+    }
+  };
+
   return (
     <Screen
       gap={spacing.l}
+      keyboard
       actionBar={
         <ActionBar bordered={false}>
-          <Button label="Tambahkan produk" icon="plus" onPress={() => nav.navigate('ManualProductForm', { barcode })} />
-          <Button label="Cari dengan nama" icon="search" type="secondary" onPress={goSearch} />
+          <Button label="Tambahkan produk manual" icon="plus" type="secondary" onPress={() => nav.navigate('ManualProductForm', { barcode })} />
+          <Button label="Cari dengan nama" icon="search" type="tertiary" onPress={goSearch} />
           <Button label="Pindai ulang" type="tertiary" onPress={() => nav.replace('Scanner')} />
         </ActionBar>
       }
@@ -447,19 +483,63 @@ export function ProductNotFoundScreen({ route }: { route: { params: { barcode: s
         Produk belum ada di katalog
       </AppText>
       <View style={styles.barcodeCard}>
-        <Icon name="scan" size={22} />
-        <View style={styles.flex}>
-          <AppText variant="footnote" tone="secondary">
-            Barcode terbaca
-          </AppText>
-          <AppText variant="headline">{barcode}</AppText>
-        </View>
-        <StatusChip status="Data tidak tersedia" />
+        <SurfaceRadiusProvider radius={radius.surface} padding={spacing.m}>
+          <Icon name="scan" size={22} />
+          <View style={styles.flex}>
+            <AppText variant="footnote" tone="secondary">
+              Barcode terbaca
+            </AppText>
+            <AppText variant="headline">{barcode}</AppText>
+          </View>
+          <StatusChip status="Data tidak tersedia" />
+        </SurfaceRadiusProvider>
       </View>
       <AppText variant="callout" tone="secondary">
-        Kodenya terbaca, tetapi produk ini belum tersedia di Open Food Facts maupun katalog AmbatuNourish. Coba cari dengan
-        nama, atau tambahkan sendiri.
+        Produk ini belum ada di Open Food Facts. Anda bisa memakai perkiraan gizi generik dari rata-rata kategori sejenis,
+        atau mengisi data kemasan sendiri.
       </AppText>
+
+      <View style={styles.genericSection}>
+        <SectionHeader title="Gunakan perkiraan gizi generik" />
+        {estimateError ? <Banner type="info" title="Perkiraan belum dibuat" message={estimateError} /> : null}
+        <View style={styles.chipWrap}>
+          {(presets.data ?? []).map((preset) => (
+            <FilterChip
+              key={preset.id}
+              label={estimating === preset.id ? `${preset.name}…` : preset.name}
+              selected={estimating === preset.id}
+              onPress={() => {
+                if (!estimating) void estimate({ presetId: preset.id, key: preset.id });
+              }}
+            />
+          ))}
+        </View>
+        <View style={styles.genericInputRow}>
+          <View style={styles.flex}>
+            <TextField
+              label="Atau ketik jenis produk"
+              placeholder="Contoh: air mineral, teh manis, roti"
+              value={categoryQuery}
+              onChangeText={(t) => {
+                setCategoryQuery(t);
+                setEstimateError(null);
+              }}
+              returnKeyType="search"
+              onSubmitEditing={() => {
+                const q = categoryQuery.trim();
+                if (q && !estimating) void estimate({ query: q, key: 'custom' });
+              }}
+            />
+          </View>
+          <Button
+            label="Buat perkiraan"
+            loading={estimating === 'custom'}
+            disabled={!categoryQuery.trim() || (!!estimating && estimating !== 'custom')}
+            onPress={() => void estimate({ query: categoryQuery.trim(), key: 'custom' })}
+          />
+        </View>
+      </View>
+
       <View style={styles.alternative}>
         <View style={styles.row8}>
           <Icon name="lock" size={18} />
@@ -468,7 +548,7 @@ export function ProductNotFoundScreen({ route }: { route: { params: { barcode: s
           </AppText>
         </View>
         <AppText variant="footnote" tone="secondary">
-          Hanya terlihat oleh Anda dan ditandai “Belum diverifikasi”.
+          Perkiraan generik ditandai “Belum diverifikasi” dan bisa Anda simpan ke produk pribadi untuk barcode ini.
         </AppText>
       </View>
     </Screen>
@@ -507,4 +587,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.neutralYellowGray,
     flexWrap: 'wrap',
   },
+  genericSection: { gap: spacing.m },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.s },
+  genericInputRow: { gap: spacing.s },
 });

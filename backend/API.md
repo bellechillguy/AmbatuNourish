@@ -1,113 +1,174 @@
-# Kontrak API AmbatuNourish v1
+# Dokumentasi API AmbatuNourish v1
 
-Semua rute di bawah relatif terhadap base URL `http://localhost:8081/api/v1` di lingkungan lokal atau `https://stb.stei.fun/api/v1` setelah STB dipublikasikan. Health publik tersedia di `/health`, Swagger UI di `/docs`, dan spesifikasi OpenAPI di `/openapi.json` pada origin yang sama. Alias `/api` dan jalur mitra `/api/partner/v1` tetap tersedia untuk klien lama.
+Base URL API:
+- **Produksi (STB):** `https://stb.stei.fun/api/v1`
+- **Lokal:** `http://localhost:8081/api/v1`
 
-Kirim `Content-Type: application/json` untuk body JSON. Endpoint personal memakai `Authorization: Bearer <token>`. Identitas pemilik selalu berasal dari sesi. Endpoint lintas kelompok memakai `X-API-Key` yang dikirim server mitra melalui HTTPS. API key hanya mengizinkan dua rute publik dan bersifat opsional sampai distribusi kunci disepakati.
+Dokumentasi interaktif tersedia di `/docs` (Swagger UI) dan spesifikasi mesin di `/openapi.json`. Pemeriksaan status server tersedia di `/health`.
 
-## Sesi dan profil
+---
 
-| Request | Body | Respons |
+## Ringkasannya dalam 1 Menit
+
+1. **Daftar atau masuk** di `/auth/register` atau `/auth/login` untuk mendapatkan `token`.
+2. Kirim `token` pada header setiap permintaan personal:
+   ```http
+   Authorization: Bearer <token>
+   ```
+3. Kirim `Content-Type: application/json` setiap kali mengirim body JSON.
+
+Contoh cepat lewat `curl`:
+
+```sh
+# 1. Daftar akun baru
+curl -sS -X POST https://stb.stei.fun/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Rani","email":"rani@example.com","password":"Password123"}'
+
+# 2. Scan barcode produk (ganti TOKEN dengan token dari langkah 1)
+curl -sS https://stb.stei.fun/api/v1/products/barcode/3017620422003 \
+  -H "Authorization: Bearer TOKEN"
+```
+
+---
+
+## 1. Autentikasi, Profil, & Tautan AmbatuFit
+
+Autentikasi **berdiri sendiri** di database server AmbatuNourish (`local_users` / `local_sessions`), sehingga daftar dan masuk tetap berjalan normal tanpa bergantung pada server mitra. Tautan ke akun **AmbatuFit** bersifat opsional.
+
+| Endpoint | Body / Input | Respons | Keterangan |
+| --- | --- | --- | --- |
+| `GET /health` | — | `200 {status, service, apiVersion}` | Cek kesiapan API & SQLite |
+| `POST /auth/register` | `{name, email, password}` | `201 Session` | Kata sandi minimal 6 karakter |
+| `POST /auth/login` | `{email, password}` | `200 Session` | Mengembalikan `{token, user}` |
+| `GET /auth/me` | — | `200 UserProfile` | Profil pengguna aktif |
+| `PATCH /auth/me` | `{name}` | `200 UserProfile` | Ubah nama tampilan |
+| `POST /auth/change-password` | `{currentPassword, newPassword}` | `200 {status, message}` | Sesi lama otomatis dicabut |
+| `POST /auth/logout` | — | `204` | Mencabut sesi aktif |
+| `GET /auth/ambatufit` | — | `200 {linked, email?, name?, linkedAt?}` | Status tautan akun AmbatuFit |
+| `POST /auth/ambatufit/link` | `{email, password}` | `200 AmbatufitLinkStatus` | Menautkan akun AmbatuFit ke sesi ini |
+| `DELETE /auth/ambatufit/link` | — | `200 {linked: false}` | Memutus tautan AmbatuFit |
+| `POST /auth/reset-password` | `{email}` | `503 CONTRACT_PENDING` | Menunggu layanan email/recovery |
+
+---
+
+## 2. Katalog Produk & Perkiraan Generik
+
+AmbatuNourish menggabungkan katalog lokal, pencarian ke Open Food Facts, perkiraan generik rata-rata/preset saat data kosong, dan produk buatan pengguna.
+
+| Endpoint | Parameter / Body | Respons |
 | --- | --- | --- |
-| `GET /health` | | `200 {status, service, apiVersion}` |
-| `POST /auth/register` | `{name, email, password}` | `201 Session` |
-| `POST /auth/login` | `{email, password}` | `200 Session` |
-| `GET /auth/me` | | `200 UserProfile` |
-| `PATCH /auth/me` | `{name}` | `200 UserProfile` |
-| `POST /auth/logout` | | `204` |
-| `POST /auth/reset-password` | `{email}` | `503 CONTRACT_PENDING` |
-
-`Session = {token: string, user: UserProfile}`. `UserProfile = {id: string, name: string, email: string}`. Login dan pembacaan profil memakai AmbatuFit melalui layanan integrasi jika dikonfigurasi. Nama tampilan sementara diambil dari bagian email sebelum `@` karena `UserDTO` AmbatuFit belum memuat nama tampilan. Logout mengakhiri sesi di perangkat sambil menunggu kontrak pencabutan JWT. Registrasi serta perubahan nama tersedia dalam mode development. Password registrasi development membutuhkan minimal delapan karakter. Email development dinormalisasi menjadi lowercase dan unik untuk akun uji. Fitur mitra yang belum siap mengembalikan `503 CONTRACT_PENDING`.
-
-## Food Catalog
-
-| Request | Input | Respons |
-| --- | --- | --- |
-| `GET /products/barcode/{barcode}` | Barcode numerik 4–24 digit | `200 Product`, `404` jika tidak ditemukan |
-| `GET /products` | Query opsional `q`, `source=ALL\|OPEN_FOOD_FACTS\|USER_ENTERED`, `discover=0\|1`, `page` | `200 Product[]`, 30 per halaman |
-| `GET /products/{id}` | | `200 Product` |
-| `POST /products/{id}/refresh` | | `200 Product` |
-| `GET /manual-products` | Query `page` opsional | `200 Product[]`, 30 per halaman |
+| `GET /products/barcode/{barcode}` | Barcode numerik 4–24 digit (UPC-A / EAN-13) | `200 Product` |
+| `GET /products` | Query: `q`, `source=ALL\|OPEN_FOOD_FACTS\|USER_ENTERED`, `discover=0\|1`, `page` | `200 Product[]` (maks. 30/halaman) |
+| `GET /products/{id}` | ID produk | `200 Product` |
+| `POST /products/{id}/refresh` | ID produk | `200 Product` (fallback cache `isStale: true` bila OFF gagal) |
+| `GET /products/generic-presets` | — | `200 Preset[]` |
+| `POST /products/generic-estimate` | `{query?, presetId?, productId?, barcode?}` | `201 Product` (`source: GENERIC_ESTIMATE`) |
+| `GET /manual-products` | Query opsional `page` | `200 Product[]` |
 | `POST /manual-products` | `ManualProductInput` | `201 Product` |
 | `PUT /manual-products/{id}` | `ManualProductInput` | `200 Product` |
-| `DELETE /manual-products/{id}` | | `204` |
+| `DELETE /manual-products/{id}` | — | `204` |
 
-`ManualProductInput` berisi string `name` dan `basis: MASS | VOLUME`. Field opsional adalah string `brand`, `barcode`, `ingredientsText`, array string `allergens`, `serving: {quantity, unit, sourceText?}`, dan objek parsial `nutrientsPer100`. `quantity` harus positif dan `unit` mengikuti basis (`g` atau `ml`). `Product` menambahkan `id`, `basisKnown`, `source`, `verification`, `completeness`, `displayNutrients`, `missingFields` dan timestamp `createdAt`, `updatedAt` atau `fetchedAt` sesuai sumber. Produk Open Food Facts menyertakan `isStale` dan `provenance: {externalId, sourceUrl, sourceVersion?, sourceUpdatedAt?, sourceBasis?}`. Jika `basisKnown=false`, UI dan klien lain menyembunyikan satuan, dan semua nilai gizi tetap kosong.
+**Aturan penting model gizi (`NutrientFacts`):**
+- Satuan kanonik per `100 g` (`basis: "MASS"`) atau per `100 ml` (`basis: "VOLUME"`).
+- Nilai `null` berarti **tidak diketahui**, sedangkan `0` berarti **nol eksplisit**.
+- Satuan per nutrien: `energy` dalam `kkal`, `sodium` dalam `mg`, sedangkan `protein`, `carbohydrate`, `fat`, `sugar`, `transFat`, dan `fiber` dalam `g`.
 
-`NutrientFacts` memiliki nilai `number | null` untuk `energy` (kkal), `sodium` (mg), serta `protein`, `carbohydrate`, `fat`, `sugar`, `transFat`, dan `fiber` (g). `null` berarti tidak diketahui. `0` berarti nol eksplisit. `Completeness` memakai `COMPLETE | INCOMPLETE | INSUFFICIENT`. `source` memakai `OPEN_FOOD_FACTS | USER_ENTERED` dan `verification` memakai `VERIFIED | UNVERIFIED`. Data masukan pribadi dan data pihak ketiga diberi label `UNVERIFIED` sementara verifikasi produk belum tersedia.
+Contoh `POST /manual-products`:
 
-Katalog menyamakan UPC-A 12 digit dengan EAN-13 berawalan nol. Barcode katalog publik unik, ID internal tetap terpisah. Produk manual dapat memakai barcode sama seperti produk publik, tetapi unik per pemilik dan tidak dipublikasikan. Lookup oleh pemilik mendahulukan katalog publik yang sudah ada, lalu entri pribadi, lalu Open Food Facts. API mitra hanya memakai jalur katalog publik. Cari nama atau merek dari katalog internal dan gunakan `discover=1` untuk pencarian eksplisit ke Open Food Facts saat belum ada kecocokan publik pada halaman pertama. Halaman dimulai dari 1. Panjang halaman yang lebih kecil dari limit menunjukkan akhir. Hasil penemuan mendapat validasi ulang pada pembacaan detail/barcode.
+```json
+{
+  "name": "Oat Instan",
+  "brand": "Contoh",
+  "basis": "MASS",
+  "serving": { "quantity": 35, "unit": "g" },
+  "nutrientsPer100": { "energy": 370, "protein": 12, "sugar": 1, "sodium": 5 }
+}
+```
 
-## Preferensi dan assessment
+---
 
-| Request | Body | Respons |
+## 3. Preferensi & Penilaian Gizi
+
+| Endpoint | Body | Respons |
 | --- | --- | --- |
-| `GET /preferences` | | `200 Preference[]` |
+| `GET /preferences` | — | `200 Preference[]` (`sugar`, `sodium`, `ingredients`) |
 | `PUT /preferences/{id}` | `{value: number\|null}` atau `{ingredients: string[]}` | `200 Preference` |
-| `DELETE /preferences/{id}` | | `204` |
-| `POST /assessment/product` | `{productId, portion: {quantity, unit}}` | `200 Assessment` |
-| `POST /assessment/meal` | `{items: MealItem[]}` | `200 {outcome, summary, completeness, evidence, missingFields, values}` |
-| `POST /assessment/compare` | `{productIds: string[], portion?: {quantity, unit}}` | `200 ComparisonColumn[]` |
-| `GET /nutrition-plan` | | `200 NutritionPlan\|null` |
-| `GET /nutrition-plan/conflicts` | | `200 RuleConflict[]` |
-| `GET /nutrition-plan/booking-offer` | | `200 null` selama menunggu kontrak trigger |
+| `DELETE /preferences/{id}` | — | `204` |
+| `POST /assessment/product` | `{productId, portion: {quantity, unit}}` | `200 ProductAssessment` |
+| `POST /assessment/meal` | `{items: MealItem[]}` | `200 MealAssessment` |
+| `POST /assessment/compare` | `{productIds: string[], portion?}` (maks. 3 produk) | `200 ComparisonColumn[]` |
 
-ID preferensi adalah `sugar` (`SUGAR_MAX_PER_PORTION`, g), `sodium` (`SODIUM_MAX_PER_PORTION`, mg), dan `ingredients` (`AVOID_INGREDIENTS`). `Preference` menyertakan `id`, `type`, `label`, `value`, dan `unit` atau `ingredients`. Penghapusan mengembalikan preferensi ke kondisi belum diatur. Daftar bahan memakai pencocokan frasa literal pada komposisi yang tersedia. Ambang berasal dari input pengguna.
+Hasil penilaian (`outcome`) bernilai salah satu dari `COCOK`, `KURANG_COCOK`, atau `BELUM_DAPAT_DINILAI` disertai daftar bukti per aturan pada array `evidence`.
 
-`Assessment` memuat `id`, `assessedAt`, `productSource`, `provenance?`, `portion`, `values: NutrientFacts`, `completeness`, `missingFields`, `summary`, `outcome`, dan `evidence`. Outcome adalah `COCOK | KURANG_COCOK | BELUM_DAPAT_DINILAI`. `evidence[]` berisi `rule`, `source: PREFERENCE | NUTRITION_PLAN`, `observed: string|null`, `nutrientLabel`, `result: MET | VIOLATED | UNKNOWN`, dan `resultLabel`. Jika satu aturan dilanggar, hasilnya kurang cocok. Tanpa pelanggaran, semua aturan aktif harus terpenuhi agar cocok.
+---
 
-`ComparisonColumn` memuat `productId, name, brand?, basis, basisKnown, source, completeness, verification, values, outcome?`. Default memakai per 100 g atau per 100 ml. Basis berbeda ditampilkan dalam unit masing-masing dan ditandai oleh frontend. Saat `portion` disertakan, seluruh produk harus memiliki basis yang sesuai satuan tersebut. Maksimal tiga ID berbeda.
+## 4. Favorit, Jadwal Makan, Ringkasan, & Sinkronisasi Offline
 
-`NutritionPlan` dan `RuleConflict` adalah model read-only milik mobile di `frontend/src/shared/domain/types.ts`. Saat ini respons `null` dan `[]` menyatakan data mitra belum tersedia. Model internal belum menentukan payload atau jalur pemanggilan mitra.
-
-## Favorit, jadwal, riwayat, dan restoran
-
-| Request | Input | Respons |
+| Endpoint | Input / Query | Respons |
 | --- | --- | --- |
-| `GET /favorites` | Query `page` opsional | `200 FavoriteMeal[]`, 50 per halaman |
-| `POST /favorites` | `{name, items, slotHint?, note?}` | `201 FavoriteMeal` |
-| `GET /favorites/{id}` | | `200 FavoriteMeal` |
-| `PUT /favorites/{id}` | Sama seperti POST | `200 FavoriteMeal` |
-| `DELETE /favorites/{id}` | | `204` |
-| `GET /meal-plans` | Query `from/to` opsional, tanggal ISO inklusif | `200 MealPlanEntry[]` |
-| `GET /consumption/daily-summary` | Query wajib `date=YYYY-MM-DD&timezone=Asia%2FJakarta` | `200 DailySummary` |
-| `GET /consumption/daily-targets` | | `200 {}` atau target gizi yang tersedia |
-| `POST /restaurants/search` | `{planId, location: {kind, latitude?, longitude?, text?}}` | `503 CONTRACT_PENDING` |
-| `GET /restaurants/locations` | Query `q` | `503 CONTRACT_PENDING` untuk pencarian berisi teks |
+| `GET /favorites` | Query opsional `page` | `200 Favorite[]` (maks. 50/halaman) |
+| `POST /favorites` | `{name, items, slotHint?, note?}` | `201 Favorite` |
+| `GET /favorites/{id}` / `PUT` / `DELETE` | ID favorit | `200 Favorite` / `204` |
+| `GET /meal-plans` | Query opsional `from`, `to` (`YYYY-MM-DD`) | `200 MealPlan[]` |
+| `GET /consumption/daily-summary` | Query wajib `date=YYYY-MM-DD` & `timezone=Asia/Jakarta` | `200 DailySummary` |
+| `GET /consumption/daily-targets` | — | `200 {}` atau target AmbatuFit |
+| `GET /sync` | — | `200 {plans, records}` |
+| `POST /sync` | `{operations: SyncOperation[]}` (1–50 operasi) | `200 SyncResult[]` |
 
-`MealItem = {productId, productName, quantity, unit, source}`. Favorit menerima 1–30 item dan menambahkan `id`, `totals: NutrientFacts`, `completeness` dan `outcome`. Slot adalah `SARAPAN | MAKAN_SIANG | MAKAN_MALAM | CAMILAN`. Penghapusan favorit mempertahankan jadwal dan catatan lama.
+**Cara kerja `POST /sync`:**
+- `entityType`: `MEAL_PLAN` atau `CONSUMPTION`.
+- `op`: `CREATE`, `UPDATE`, atau `DELETE` (`payload: null` untuk `DELETE`).
+- Gunakan `opId` yang sama saat mencoba ulang request jaringan agar tetap **idempoten** (server mengembalikan hasil sebelumnya tanpa duplikasi).
+- Setiap hasil per operasi berbentuk `ACCEPTED`, `CONFLICT` (menyertakan `server` dan `deleted`), `REJECTED`, atau `RETRYABLE`.
 
-`DailySummary = {date, recordCount, incompleteCount, totals, missingCount, targets}`. Agregasi dihitung dari catatan konsumsi aktif antara tengah malam lokal tanggal tersebut dan tengah malam berikutnya dalam zona waktu IANA yang dikirim klien. `totals` menjumlahkan nilai yang diketahui untuk enam nutrien inti. `missingCount` menyatakan jumlah catatan yang kehilangan nilai per nutrien. `targets` adalah map nutrien ke `{value, source}` bila target tersedia.
+---
 
-## Sinkronisasi
+## 5. Integrasi Mitra (AmbatuFit & AmbatuEat)
 
-`GET /sync` mengembalikan snapshot akun `{plans: MealPlanEntry[], records: ConsumptionRecord[]}` berisi entitas aktif. `POST /sync` menerima `{operations: Operation[]}` dengan 1–50 operasi, diproses berurutan. Gunakan operasi ini untuk membuat, mengubah, melakukan undo, atau menghapus rencana dan riwayat.
+### AmbatuFit *(aktif jika akun ditautkan di `/auth/ambatufit/link`)*
+- `GET /nutrition-plan`: mengambil plan berstatus `active` milik pengguna (`null` jika belum menautkan akun atau belum ada plan aktif).
+- `GET /nutrition-plan/booking-offer`: mengembalikan daftar ahli gizi jika `safety_level` plan bernilai `review_recommended` atau `urgent`.
+- `GET /nutrition-plan/conflicts`: memeriksa perbedaan aturan plan vs preferensi.
+- Sinkronisasi catatan konsumsi `CREATE` otomatis dikirim ke `/monitoring/entries` AmbatuFit melalui antrean outbox internal.
 
-- `Operation = {opId, entityType: MEAL_PLAN | CONSUMPTION, entityId, op: CREATE | UPDATE | DELETE, baseVersion, payload}`. `payload` memuat entitas penuh untuk CREATE/UPDATE dan `null` untuk DELETE. ID op dan entitas berupa 1–96 karakter alfanumerik, garis bawah, atau tanda hubung.
-- `MealPlanEntry = {id, date, slot, title, favoriteId?, items, version, syncStatus, status, consumedAt?, outcome?}`. Backend mengisi status `PLANNED | CONSUMED`, `consumedAt` dan hasil penilaian pada pembacaan. Satu rencana ditandai sudah dikonsumsi dengan membuat catatan bersumber `PLAN` dan menautkan `planEntryId`. Jadwal itu sendiri tidak dihitung ke ringkasan.
-- `ConsumptionRecord = {id, consumedAt, title, productId?, favoriteId?, planEntryId?, source, quantity, unit, itemsCount, snapshot, version, syncStatus}`. `source` adalah `SCAN | SEARCH | MANUAL | FAVORITE | PLAN`. Catatan aktual menerima ISO 8601 dengan offset dan disimpan dalam UTC. Input bertanggal masa depan ditolak. UI mengirim snapshot gizi yang dibangun saat pencatatan, termasuk saat offline. Backend memvalidasi tipe, rentang, kepemilikan referensi, dan menyimpan snapshot pada entitas konsumsi. Penyegaran katalog tidak menghitung ulang snapshot. `quantity` mewakili gram/ml untuk satu produk, atau pengali porsi untuk hidangan favorit dan rencana multi-item.
-- Respons adalah array dengan satu hasil per `opId`. Bentuknya `{status: ACCEPTED, version}`, `{status: CONFLICT, server, deleted}`, `{status: REJECTED, reason}`, atau `{status: RETRYABLE, reason}`.
-- Entitas baru mulai dari `baseVersion=0`. Setiap operasi diterima menaikkan versi. Operasi lama dengan versi berbeda menghasilkan konflik. Server menyimpan tombstone agar penghapusan tetap terlihat saat konflik. Untuk memilih versi lokal, kirim operasi baru berdasarkan versi server. Pengiriman ulang `opId` dengan payload identik mengembalikan hasil sebelumnya. ID yang sama dengan payload berbeda ditolak. Klien boleh mencoba ulang kegagalan jaringan memakai ID yang sama dan backoff.
-- Maksimum satu catatan konsumsi aktif untuk tiap rencana. Menghapus catatan mengembalikan proyeksi rencana menjadi `PLANNED`; menghapus rencana mempertahankan riwayat.
+### AmbatuEat *(menggunakan API key server)*
+- `GET /regional-foods` (query opsional `q`) & `GET /regional-foods/{id}`: daftar dan detail makanan daerah beserta varian porsi.
+- `GET /walking-trails` (query `area`, `limit`) & `GET /walking-trails/{id}`: rute jalur kuliner beserta koordinat titik singgah dan `foodIds`.
+- `POST /restaurants/search` (`{planId, location: {kind: "GPS"|"MANUAL", ...}}`) & `GET /restaurants/locations` (query `q`): rekomendasi titik kuliner terdekat dari rencana makan.
 
-## Rute server-to-server
+---
 
-- `GET /partner/products/barcode/{barcode}` menghasilkan `Product` dari katalog bersama.
-- `POST /partner/assessment/product` menerima `{barcode, portion, preferences?: [{id, value?, ingredients?}]}` dan menghasilkan `Assessment`. Pemanggil memberikan aturan penilaiannya sendiri.
-- Pengiriman data ke Ambatufit dan Ambatueat akan mengikuti kontrak kelompok masing-masing. Titik integrasi ditandai `# to do`.
+## 6. Rute Mitra Server-to-Server
 
-## Makanan Daerah dari AmbatuEat
+Diakses oleh backend mitra memakai header `X-API-Key` (jalur publik `/api/v1/partner/...`):
+- `GET /partner/products/barcode/{barcode}` → `200 Product`
+- `POST /partner/assessment/product` dengan `{barcode, portion, preferences?}` → `200 ProductAssessment`
 
-| Rute | Input | Respons |
+---
+
+## 7. Format Error & Batasan
+
+Semua error JSON memakai format seragam:
+
+```json
+{
+  "status": 422,
+  "code": "VALIDATION",
+  "message": "Pesan ringkas error.",
+  "data": {
+    "email": { "message": "Masukkan alamat email yang valid." }
+  }
+}
+```
+
+| Status | Arti | Kode Umum |
 | --- | --- | --- |
-| `GET /regional-foods` | Query opsional `q` untuk nama makanan | Daftar `{id, name, region}` |
-| `GET /regional-foods/{id}` | ID makanan dari daftar | `{id, name, region, story, variants}` |
+| `401` | Token tidak ada / kedaluwarsa atau API key salah | `UNAUTHORIZED` |
+| `404` | Data tidak ditemukan dalam cakupan pengguna | `NOT_FOUND` |
+| `413` / `415` | Payload > 1 MiB atau bukan `application/json` | `BODY_TOO_LARGE` / `CONTENT_TYPE` |
+| `422` | Validasi field gagal | `VALIDATION` |
+| `429` | Rate limit lokal auth/mitra terlampaui | `RATE_LIMITED` |
+| `502` / `503` / `504` | Layanan eksternal bermasalah atau batas waktu habis | `PARTNER_UNAVAILABLE`, `OFF_TIMEOUT`, `CONTRACT_PENDING` |
 
-Kedua rute memakai Bearer token sesi AmbatuNourish. Setiap `variant` berisi `{id, name, portionQuantity, portionUnit, source, nutrition}`. `nutrition` berisi pasangan nama dan nilai gizi dari AmbatuEat atau `null` jika data belum tersedia. Nilai tetap terkait dengan varian porsi dari sumbernya.
-
-## Error, batas, dan pengulangan
-
-Body error JSON standar berbentuk `{status, code, message, data?: {[field]: {message}}}`. Status yang digunakan mencakup `401` untuk autentikasi yang gagal, `404` untuk sumber daya tidak ditemukan dalam cakupan pemilik, `405` untuk metode salah, `413` di atas 1 MiB, `415` untuk format body yang salah, dan `422` untuk validasi. Semua respons core membawa `X-Request-ID`. Nginx memberi `429` setelah batas lokal auth atau mitra terlampaui.
-
-AmbatuFit dan AmbatuEat dapat mengembalikan `502 PARTNER_UNAVAILABLE` ketika layanan eksternal gagal, `502 PARTNER_INVALID_RESPONSE` untuk payload yang tidak sesuai kontrak, atau `504 PARTNER_TIMEOUT` saat batas waktu terlewati.
-
-Open Food Facts membedakan `404` produk tidak ditemukan, `502 OFF_INVALID_RESPONSE/OFF_UNAVAILABLE`, `503 OFF_RATE_LIMITED`, dan `504 OFF_TIMEOUT`. Bila tersedia, backend mengembalikan katalog cache dengan `isStale: true` saat penyegaran gagal. Timeout provider diatur dengan `OFF_TIMEOUT_SECONDS`, default 4 detik. ACL membatasi 15 lookup dan 10 search per menit untuk satu proses. Klien HTTP Expo memakai timeout 10 detik. Retry idempotent tersedia untuk mutasi sync. [Dokumentasi API Open Food Facts](https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/)
+Semua respons core menyertakan header `X-Request-ID` untuk penelusuran log.

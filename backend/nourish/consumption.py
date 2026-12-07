@@ -2,7 +2,7 @@ import json
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .common import (SUMMARY_METRICS, choice, date_key, encode, facts, identifier, integer, invalid,
+from .common import (SUMMARY_METRICS, ApiError, choice, date_key, encode, facts, identifier, integer, invalid,
                      iso, optional_fields, portion, text, timestamp)
 
 
@@ -56,13 +56,44 @@ class Consumption:
             WHERE owner = ? AND plan_id = ? AND deleted = 0 AND id <> ?''', (owner, plan_id, record['id'])).fetchone()
 
     @staticmethod
-    def save_record(conn, owner, record, deleted):
+    def save_record(conn, owner, record, deleted, *, op_id=None, operation=None):
         conn.execute('''INSERT INTO consumption_records (owner,id,consumed_at,plan_id,version,deleted,updated_at,body)
             VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET consumed_at=excluded.consumed_at,
             plan_id=excluded.plan_id,version=excluded.version,deleted=excluded.deleted,updated_at=excluded.updated_at,body=excluded.body''',
             (owner, record['id'], record['consumedAt'], record.get('planEntryId'), record['version'],
              deleted, iso(), encode(record)))
-        # to do: setelah kontrak Ambatufit tersedia, tulis event outbox dalam transaksi ini dan kirim lewat adapter di luar STB.
+        # AmbatuFit hanya menyediakan POST /monitoring/entries (belum ada update/delete).
+        if op_id and operation == 'CREATE' and not deleted:
+            conn.execute('''INSERT OR IGNORE INTO partner_outbox
+                (owner, op_id, operation, payload, status, created_at)
+                VALUES (?, ?, ?, ?, 'PENDING', ?)''',
+                (owner, op_id, operation, encode(record), iso()))
+
+    def flush_outbox(self, owner):
+        with self.db.connection() as conn:
+            rows = conn.execute('''SELECT op_id, operation, payload FROM partner_outbox
+                WHERE owner = ? AND status = 'PENDING' ORDER BY created_at, op_id LIMIT 20''',
+                (owner,)).fetchall()
+        for row in rows:
+            try:
+                sent = self.partner.share_consumption(owner, json.loads(row['payload']), row['operation'])
+            except ApiError as error:
+                next_status = 'FAILED' if error.status == 422 else 'PENDING'
+                with self.db.connection(write=True) as conn:
+                    conn.execute('''UPDATE partner_outbox
+                        SET attempts = attempts + 1, last_error = ?, status = ?
+                        WHERE owner = ? AND op_id = ?''',
+                        (error.code, next_status, owner, row['op_id']))
+                if error.status in (401, 429, 502, 503, 504):
+                    break
+                continue
+            if not sent:
+                break
+            with self.db.connection(write=True) as conn:
+                conn.execute('''UPDATE partner_outbox
+                    SET status = 'SENT', attempts = attempts + 1, last_error = NULL, sent_at = ?
+                    WHERE owner = ? AND op_id = ?''',
+                    (iso(), owner, row['op_id']))
 
     @staticmethod
     def consumed_plans(conn, owner):

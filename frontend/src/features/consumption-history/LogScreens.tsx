@@ -252,7 +252,7 @@ export function LogFormScreen({ route }: { route: { params: LogFormParams } }) {
   const subtitle = existing
     ? `Dicatat ${relativeDayLabel(toDateKey(new Date(existing.consumedAt))).toLowerCase()} ${formatTime(existing.consumedAt)}`
     : product
-      ? `${product.brand ? `${product.brand}, ` : ''}${params.source === 'SCAN' ? 'dari pindaian' : product.source === 'USER_ENTERED' ? 'produk buatan saya' : 'dari pencarian'}`
+      ? `${product.brand ? `${product.brand}, ` : ''}${params.source === 'SCAN' ? 'dari pindaian' : product.source === 'GENERIC_ESTIMATE' ? 'perkiraan generik' : product.source === 'USER_ENTERED' ? 'produk buatan saya' : 'dari pencarian'}`
       : favorite
         ? `Favorit, ${favorite.items.length} item`
         : '';

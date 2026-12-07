@@ -26,9 +26,24 @@ export type NutrientFacts = Record<NutrientKey, NutrientValue>;
 export type FoodBasis = 'MASS' | 'VOLUME';
 export type QuantityUnit = 'g' | 'ml';
 
-export type ProductSource = 'OPEN_FOOD_FACTS' | 'USER_ENTERED';
+export type ProductSource = 'OPEN_FOOD_FACTS' | 'USER_ENTERED' | 'GENERIC_ESTIMATE';
 export type VerificationState = 'VERIFIED' | 'UNVERIFIED';
 export type Completeness = 'COMPLETE' | 'INCOMPLETE' | 'INSUFFICIENT';
+
+export interface GenericPreset {
+  id: string;
+  name: string;
+  basis: FoodBasis;
+  serving?: ServingSize;
+}
+
+export interface GenericEstimateMeta {
+  method: 'CATALOG_AVERAGE' | 'CATEGORY_PRESET';
+  categoryName?: string;
+  sampleCount?: number;
+  sampleNames?: string[];
+  scannedBarcode?: string;
+}
 
 export interface ServingSize {
   quantity: number;
@@ -61,6 +76,7 @@ export interface Product {
   createdAt?: string;
   /** true bila disajikan dari cache melewati jendela kesegaran (diisi backend / cache). */
   isStale?: boolean;
+  genericEstimate?: GenericEstimateMeta;
   provenance?: {
     externalId: string;
     sourceUrl: string;
@@ -141,6 +157,9 @@ export interface NutritionPlanTarget {
 
 export interface NutritionPlan {
   sourceName: 'Ambatufit';
+  planId?: string;
+  version?: number;
+  updatedAt?: string;
   receivedAt: string;
   checkedAt: string;
   targets: NutritionPlanTarget[];
@@ -215,6 +234,9 @@ export interface Restaurant {
   distanceLabel?: string;
   address?: string;
   matchedMenu?: string;
+  trailId?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 /* ---------- Consumption History ---------- */
@@ -266,4 +288,11 @@ export interface UserProfile {
 export interface Session {
   token: string;
   user: UserProfile;
+}
+
+export interface AmbatufitLinkStatus {
+  linked: boolean;
+  email?: string;
+  name?: string;
+  linkedAt?: string;
 }

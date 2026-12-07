@@ -12,6 +12,7 @@ class Sync:
         self.consumption = consumption
 
     def pull(self, owner, start=None, end=None):
+        self.consumption.flush_outbox(owner)
         plan = self.meals.assessment.plan(owner)
         with self.db.connection(read_transaction=True) as conn:
             prefs = self.meals.assessment.preferences(owner, conn)
@@ -27,7 +28,9 @@ class Sync:
         op_ids = [identifier(obj(operation).get('opId'), 'opId') for operation in batch]
         if len(set(op_ids)) != len(op_ids):
             raise invalid('opId', 'ID operasi dalam satu batch harus unik.')
-        return [self.process(owner, operation) for operation in batch]
+        results = [self.process(owner, operation) for operation in batch]
+        self.consumption.flush_outbox(owner)
+        return results
 
     def process(self, owner, operation):
         op_id = operation['opId']
@@ -42,7 +45,7 @@ class Sync:
                         return {'opId': op_id, 'status': 'REJECTED', 'reason': 'ID operasi sudah dipakai untuk perubahan lain.'}
                     return json.loads(previous['result'])
                 try:
-                    result = self.apply(conn, owner, data)
+                    result = self.apply(conn, owner, data, op_id=op_id)
                 except ApiError as error:
                     result = {'status': 'REJECTED', 'reason': str(error)}
                 result['opId'] = op_id
@@ -53,7 +56,7 @@ class Sync:
                 raise
             return {'opId': op_id, 'status': 'RETRYABLE', 'reason': 'Penyimpanan sedang sibuk.'}
 
-    def apply(self, conn, owner, data):
+    def apply(self, conn, owner, data, *, op_id=None):
         kind = choice(data['entityType'], 'entityType', ('MEAL_PLAN', 'CONSUMPTION'))
         entity_id = identifier(data['entityId'], 'entityId')
         base = integer(data['baseVersion'], 'baseVersion')
@@ -83,5 +86,5 @@ class Sync:
         if is_plan:
             self.meals.save_plan(conn, owner, value, action == 'DELETE')
         else:
-            self.consumption.save_record(conn, owner, value, action == 'DELETE')
+            self.consumption.save_record(conn, owner, value, action == 'DELETE', op_id=op_id, operation=action)
         return {'status': 'ACCEPTED', 'version': version}

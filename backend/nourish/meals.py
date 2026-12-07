@@ -12,7 +12,7 @@ def items_input(payload):
             **portion(item),
             'productId': identifier(item.get('productId'), 'productId'),
             'productName': text(item.get('productName'), 'productName', maximum=300),
-            'source': choice(item.get('source'), 'source', ('OPEN_FOOD_FACTS', 'USER_ENTERED')),
+            'source': choice(item.get('source'), 'source', ('OPEN_FOOD_FACTS', 'USER_ENTERED', 'GENERIC_ESTIMATE')),
         })
     return items
 

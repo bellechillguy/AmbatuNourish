@@ -100,6 +100,7 @@ export async function request(path, opts = {}) {
 function mapError(status, json) {
   const details = /** @type {{ code?: string, data?: Record<string, { message?: string }> } | null} */ (json);
   const data = details?.data;
+  if (details?.code === 'ACCOUNT_CREATED_LOGIN_REQUIRED') return new AppError('ACCOUNT_CREATED_LOGIN_REQUIRED', undefined, { status });
   if (details?.code === 'CONTRACT_PENDING') return new AppError('CONTRACT_PENDING', undefined, { status });
   if (details?.code === 'OFF_RATE_LIMITED') return new AppError('RATE_LIMITED', undefined, { status });
   if (details?.code === 'OFF_TIMEOUT' || details?.code === 'PARTNER_TIMEOUT') return new AppError('TIMEOUT', undefined, { status });

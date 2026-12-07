@@ -15,11 +15,12 @@ from .common import (ApiError, array, choice, date_key, encode, identifier, inte
                      new_id, obj, pending, text)
 from .consumption import Consumption
 from .db import Database
+from .dev_identity import LocalIdentity
 from .meals import Meals, items_input
 from .openapi import API_BASE, DISCOVERY, SWAGGER_HTML, build_openapi, public_path
 from .open_food_facts import OpenFoodFacts
 from .partner_http import IntegrationClient
-from .partners import Ambatueat, Ambatufit, SharedIdentity
+from .partners import Ambatueat, Ambatufit, SharedIdentity, partner_session
 from .sync import Sync
 
 
@@ -61,15 +62,23 @@ class Application:
             ('POST', '/auth/register', 'none', lambda req: (201, self.identity.register(req.body))),
             ('POST', '/auth/login', 'none', lambda req: self.identity.login(req.body)),
             ('POST', '/auth/reset-password', 'none', lambda req: self.no_content(self.identity.request_reset, req.body)),
+            ('POST', '/auth/change-password', 'token', lambda req: self.identity.change_password(req.token, req.body)),
             ('POST', '/auth/logout', 'token', lambda req: self.no_content(self.identity.logout, req.token)),
             ('GET', '/auth/me', 'token', lambda req: self.identity.profile(req.token)),
             ('PATCH', '/auth/me', 'token', lambda req: self.identity.update_profile(req.token, req.body)),
+            ('GET', '/auth/ambatufit', 'user', self.ambatufit_status),
+            ('POST', '/auth/ambatufit/link', 'user', self.link_ambatufit),
+            ('DELETE', '/auth/ambatufit/link', 'user', self.unlink_ambatufit),
             ('GET', '/products', 'user', self.search),
+            ('GET', '/products/generic-presets', 'user', lambda req: catalog.generic_presets()),
+            ('POST', '/products/generic-estimate', 'user', self.estimate_generic),
             ('GET', f'/products/barcode/{ID}', 'user', lambda req, id: catalog.lookup_for_user(req.owner, id)),
             ('GET', f'/products/{ID}', 'user', lambda req, id: catalog.detail(req.owner, id)),
             ('POST', f'/products/{ID}/refresh', 'user', lambda req, id: catalog.detail(req.owner, id, refresh=True)),
             ('GET', '/regional-foods', 'user', self.regional_foods),
             ('GET', f'/regional-foods/{ID}', 'user', self.regional_food),
+            ('GET', '/walking-trails', 'user', self.walking_trails),
+            ('GET', f'/walking-trails/{ID}', 'user', self.walking_trail),
             ('GET', '/manual-products', 'user', lambda req: catalog.search(req.owner, '', 'USER_ENTERED', req.page())),
             ('POST', '/manual-products', 'user', lambda req: (201, catalog.save_manual(req.owner, req.body))),
             ('PUT', f'/manual-products/{ID}', 'user', lambda req, id: catalog.save_manual(req.owner, req.body, id)),
@@ -121,10 +130,35 @@ class Application:
             conn.execute('SELECT 1 FROM sync_operations LIMIT 1')
         return {'status': 'ok', 'service': 'ambatunourish', 'apiVersion': '1'}
 
+    def ambatufit_status(self, req):
+        if isinstance(self.identity, SharedIdentity):
+            user = self.identity.profile(req.token)
+            return {'linked': True, 'email': user.get('email'), 'name': user.get('name')}
+        if hasattr(self.identity, 'ambatufit_status'):
+            return self.identity.ambatufit_status(req.owner)
+        return {'linked': False}
+
+    def link_ambatufit(self, req):
+        if not hasattr(self.identity, 'link_ambatufit'):
+            raise pending()
+        return self.identity.link_ambatufit(req.owner, self.integration, req.body)
+
+    def unlink_ambatufit(self, req):
+        if not hasattr(self.identity, 'unlink_ambatufit'):
+            raise pending()
+        return self.identity.unlink_ambatufit(req.owner, self.integration)
+
     def search(self, req):
         query = text(req.query.get('q', '').strip(), 'q', maximum=120, optional=True) or ''
         source = choice(req.query.get('source', 'ALL'), 'source', ('ALL', 'USER_ENTERED', 'OPEN_FOOD_FACTS'))
         return self.catalog.search(req.owner, query, source, req.page(), discover=req.query.get('discover') == '1')
+
+    def estimate_generic(self, req):
+        query = text(req.body.get('query', '').strip(), 'query', maximum=120, optional=True) or ''
+        preset_id = identifier(req.body['presetId'], 'presetId') if req.body.get('presetId') is not None else None
+        product_id = identifier(req.body['productId'], 'productId') if req.body.get('productId') is not None else None
+        return (201, self.catalog.estimate_generic(req.owner, query=query, preset_id=preset_id,
+                                                   barcode=req.body.get('barcode'), product_id=product_id))
 
     def regional_foods(self, req):
         if not self.integration:
@@ -136,6 +170,23 @@ class Application:
         if not self.integration:
             raise pending()
         return self.integration.request('/regional-foods/' + id, detail=True)
+
+    def walking_trails(self, req):
+        if not self.integration:
+            raise pending()
+        area = text(req.query.get('area', '').strip(), 'area', maximum=100, optional=True)
+        limit = req.query.get('limit', '20')
+        if not re.fullmatch(r'[0-9]{1,3}', limit):
+            raise invalid('limit')
+        query = {'limit': integer(int(limit), 'limit', minimum=1, maximum=100)}
+        if area:
+            query['area'] = area
+        return self.integration.request('/walking-trails', query=query)
+
+    def walking_trail(self, req, id):
+        if not self.integration:
+            raise pending()
+        return self.integration.request('/walking-trails/' + id, detail=True)
 
     def assess_meal(self, req):
         items = items_input(req.body.get('items'))
@@ -168,7 +219,6 @@ class Application:
         plan_id = identifier(req.body.get('planId'), 'planId')
         with self.db.connection() as conn:
             plan = self.meals.active_plan(conn, req.owner, plan_id)
-        # to do: konfirmasi penggunaan GPS atau lokasi manual sebelum meneruskan ke Ambatueat.
         return self.restaurants.find(req.owner, plan, obj(req.body.get('location'), 'location'))
 
     def suggest_locations(self, req):
@@ -242,7 +292,18 @@ class Application:
                 except ValueError:
                     raise invalid('query') from None
                 req = Request(method, self.parse_body(environ), {key: values[-1] for key, values in query.items()}, token, owner)
-                result = handler(req, **match.groupdict())
+                fit_token = (
+                    token if isinstance(self.identity, SharedIdentity)
+                    else self.identity.linked_fit_token(owner) if hasattr(self.identity, 'linked_fit_token')
+                    else ''
+                )
+                with partner_session(owner, fit_token):
+                    try:
+                        result = handler(req, **match.groupdict())
+                    except ApiError as error:
+                        if error.status == 401 and auth == 'user' and fit_token and not isinstance(self.identity, SharedIdentity):
+                            raise ApiError(502, 'PARTNER_UNAVAILABLE', 'Sesi AmbatuFit berakhir. Hubungkan ulang di Profil.') from None
+                        raise
                 status, data = result if isinstance(result, tuple) else (200, result)
                 break
             else:
@@ -288,14 +349,14 @@ def create_app():
     if bool(integration_url) != bool(integration_key):
         raise ValueError('Isi NOURISH_INTEGRATION_BASE_URL dan NOURISH_INTEGRATION_API_KEY bersamaan.')
     integration = IntegrationClient(integration_url, integration_key) if integration_url else None
-    identity = SharedIdentity(integration)
-    if os.getenv('NOURISH_DEV_AUTH') == '1':
-        from .dev_identity import DevIdentity
-        identity = DevIdentity(folder / 'dev-identity.sqlite3')
+    if os.getenv('NOURISH_AUTH_MODE') == 'partner' and os.getenv('NOURISH_DEV_AUTH') != '1':
+        identity = SharedIdentity(integration)
+    else:
+        identity = LocalIdentity(db)
     provider = OpenFoodFacts(os.getenv('OFF_ORIGIN', 'https://world.openfoodfacts.org'),
                              os.getenv('OFF_USER_AGENT', 'AmbatuNourish/0.1 (development)'),
                              float(os.getenv('OFF_TIMEOUT_SECONDS', '4')))
     ttl = os.getenv('OFF_CACHE_TTL_SECONDS')
     catalog = Catalog(db, provider, int(ttl) if ttl else None)
-    return Application(db, identity, catalog, Ambatufit(), Ambatueat(), os.getenv('NOURISH_PARTNER_API_KEY'),
-                       integration=integration)
+    return Application(db, identity, catalog, Ambatufit(integration), Ambatueat(integration),
+                       os.getenv('NOURISH_PARTNER_API_KEY'), integration=integration)

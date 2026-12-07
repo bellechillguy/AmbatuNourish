@@ -33,6 +33,7 @@ import { colors, radius, spacing, typography } from '../../shared/theme';
 import { formatDate, formatTime, todayKey, toDateKey } from '../../shared/utils/date';
 import { formatNumber, parseDecimal, toInputText } from '../../shared/utils/format';
 import { assessmentService } from '../../services/assessment';
+import { identityService } from '../../services/identity';
 
 const TYPE_LABEL: Record<Preference['type'], string> = {
   SUGAR_MAX_PER_PORTION: 'Gula',
@@ -76,7 +77,7 @@ export function PreferencesScreen() {
         Profil Preferensi
       </AppText>
       <AppText variant="subheadline" tone="secondary">
-        Batasan yang dipakai untuk Penilaian Kesesuaian. Ada dua sumber, dan keduanya dipisahkan.
+        Atur batasan untuk Penilaian Kesesuaian dan lihat target harian dari AmbatuFit.
       </AppText>
 
       {conflict ? (
@@ -125,10 +126,13 @@ export function PreferencesScreen() {
         })
       )}
 
-      {plan.data ? (
+      {plan.error ? (
+        <Banner type="partnerUnavailable" title="Nutrition Plan belum bisa dimuat"
+          message={errorMessage(plan.error)} actionLabel="Coba lagi" onAction={plan.reload} />
+      ) : plan.data ? (
         <PlanPanel plan={plan.data} compact onDetail={() => root.navigate('NutritionPlan')} />
       ) : plan.loading ? null : (
-        <InfoNote icon="lock">Belum ada Nutrition Plan dari Ambatufit.</InfoNote>
+        <InfoNote icon="lock">Belum ada target gizi dari plan aktif AmbatuFit.</InfoNote>
       )}
     </Screen>
   );
@@ -147,7 +151,7 @@ function PlanPanel({ plan, compact, onDetail }: { plan: NutritionPlan; compact?:
         </AppText>
       </View>
       <AppText variant="footnote" tone="secondary">
-        Dari {plan.sourceName}, hasil konsultasi, diterima {formatDate(plan.receivedAt)}
+        Dari {plan.sourceName}{plan.version ? ` · versi ${plan.version}` : ''}, diterima {formatDate(plan.receivedAt)}
       </AppText>
       {compact ? (
         <Pressable onPress={onDetail} accessibilityRole="link" style={styles.planLink} hitSlop={8}>
@@ -344,7 +348,11 @@ function PreferenceForm({
                 autoFocus
                 placeholder="Nama bahan"
                 placeholderTextColor={colors.labelSecondary}
-                style={[typography.subheadlineEmphasized, styles.tagInput]}
+                style={[
+                  typography.subheadlineEmphasized,
+                  styles.tagInput,
+                  { lineHeight: undefined, paddingVertical: 0, textAlignVertical: 'center', includeFontPadding: false },
+                ]}
                 accessibilityLabel="Nama bahan yang dihindari"
               />
             ) : (
@@ -374,15 +382,36 @@ function PreferenceForm({
 export function NutritionPlanScreen() {
   const nav = useRootNav();
   const plan = useAsync(() => assessmentService.getNutritionPlan(), []);
+  const fitLink = useAsync(() => identityService.getAmbatufitStatus(), []);
+  useFocusEffect(
+    useCallback(() => {
+      plan.reload();
+      fitLink.reload();
+    }, [plan.reload, fitLink.reload]),
+  );
   const p = plan.data;
+  const unlinked = fitLink.data ? !fitLink.data.linked : false;
   const checkedToday = p ? toDateKey(new Date(p.checkedAt)) === todayKey() : false;
   return (
     <Screen gap={14}>
       <TopAppBar onLeading={() => nav.goBack()} title="Nutrition Plan" />
-      {plan.loading ? (
+      {plan.loading || fitLink.loading ? (
         <Skeleton width="100%" height={240} />
+      ) : unlinked ? (
+        <View style={{ gap: spacing.m }}>
+          <InfoNote icon="info">
+            Akun AmbatuFit belum dihubungkan. Hubungkan akun AmbatuFit Anda jika ingin menarik target kalori dan makro harian.
+          </InfoNote>
+          <Button label="Hubungkan akun AmbatuFit" onPress={() => nav.navigate('AmbatufitLink')} />
+        </View>
+      ) : plan.error ? (
+        <View style={{ gap: spacing.m }}>
+          <Banner type="partnerUnavailable" title="Nutrition Plan belum bisa dimuat"
+            message={errorMessage(plan.error)} actionLabel="Coba lagi" onAction={plan.reload} />
+          <Button label="Kelola koneksi AmbatuFit" type="secondary" onPress={() => nav.navigate('AmbatufitLink')} />
+        </View>
       ) : !p ? (
-        <InfoNote icon="lock">Belum ada Nutrition Plan dari Ambatufit.</InfoNote>
+        <InfoNote icon="lock">Belum ada target gizi dari plan aktif AmbatuFit.</InfoNote>
       ) : (
         <>
           {p.isStale ? (
@@ -398,8 +427,8 @@ export function NutritionPlanScreen() {
           <View style={{ gap: 6, paddingTop: spacing.xs }}>
             <AppText variant="headline">Siapa yang mengelola plan ini?</AppText>
             <AppText variant="subheadline" tone="secondary">
-              Plan ini dikirim oleh Ambatufit berdasarkan konsultasi Anda. AmbatuNourish hanya menampilkannya dan memakainya sebagai
-              batasan penilaian. Untuk mengubah plan, hubungi tenaga kesehatan Anda melalui Ambatufit.
+              Target harian ini berasal dari plan aktif Anda di AmbatuFit dan digunakan pada ringkasan gizi.
+              Kelola atau ubah plan melalui AmbatuFit.
             </AppText>
           </View>
           <View style={styles.statusRow}>

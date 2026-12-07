@@ -11,28 +11,32 @@ import {
   ActionBar,
   AppText,
   Banner,
+  BottomSheet,
   Button,
+  Divider,
+  FilterChip,
   Icon,
   NutrientRow,
   Screen,
   Skeleton,
   StatusChip,
+  TextField,
   Tile,
   TopAppBar,
   completenessChip,
   useToast,
 } from '../../shared/components';
 import { basisUnit, scaleValue } from '../../shared/domain/nutrients';
-import type { Product } from '../../shared/domain/types';
+import type { GenericPreset, Product } from '../../shared/domain/types';
 import { useCatalogLocal } from '../../shared/state/CatalogLocalProvider';
-import { colors, spacing } from '../../shared/theme';
+import { colors, radius, spacing } from '../../shared/theme';
 import { ageLabel } from '../../shared/utils/date';
 import { catalogService } from '../../services/catalog';
 import { CompareLimitSheet } from '../nutritional-assessment/CompareLimitSheet';
 import { PortionSheet } from '../nutritional-assessment/PortionSheet';
 import { NutritionTable, ProvenanceLine, otherNutrients, sizeLine } from './components';
 
-export function ProductDetailScreen({ route }: { route: { params: { productId: string } } }) {
+export function ProductDetailScreen({ route }: { route: { params: { productId: string; scannedBarcode?: string } } }) {
   const nav = useRootNav();
   const toast = useToast();
   const local = useCatalogLocal();
@@ -43,6 +47,10 @@ export function ProductDetailScreen({ route }: { route: { params: { productId: s
   const [portionOpen, setPortionOpen] = useState(false);
   const [limitOpen, setLimitOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [estimating, setEstimating] = useState(false);
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const [presets, setPresets] = useState<GenericPreset[]>([]);
+  const [customQuery, setCustomQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +99,39 @@ export function ProductDetailScreen({ route }: { route: { params: { productId: s
       });
   };
 
+  const fillWithGeneric = async (presetId?: string, overrideQuery?: string) => {
+    if (!product || estimating) return;
+    const query = overrideQuery?.trim() || product.name;
+    setEstimating(true);
+    try {
+      const estimated = await catalogService.estimateGeneric({
+        productId: product.id,
+        query,
+        presetId,
+        barcode: product.barcode,
+      });
+      setPresetsOpen(false);
+      setCustomQuery('');
+      local.rememberProduct(estimated);
+      nav.replace('ProductDetail', { productId: estimated.id, scannedBarcode: product.barcode });
+    } catch (e) {
+      const err = toAppError(e);
+      if (err.kind === 'NOT_FOUND' && !presetId && !overrideQuery) {
+        const list = presets.length ? presets : await catalogService.listGenericPresets().catch(() => []);
+        setPresets(list);
+        setPresetsOpen(true);
+      } else {
+        toast({
+          message: err.kind === 'NOT_FOUND' && overrideQuery
+            ? `Belum ada produk sejenis untuk "${overrideQuery.trim()}". Coba kata kunci lain atau isi dari kemasan.`
+            : errorMessage(err),
+        });
+      }
+    } finally {
+      setEstimating(false);
+    }
+  };
+
   if (!product) {
     return (
       <Screen gap={14}>
@@ -109,6 +150,8 @@ export function ProductDetailScreen({ route }: { route: { params: { productId: s
   }
 
   const user = product.source === 'USER_ENTERED';
+  const generic = product.source === 'GENERIC_ESTIMATE';
+  const scannedBarcode = route.params.scannedBarcode ?? product.genericEstimate?.scannedBarcode;
   const logSource = user ? 'MANUAL' : 'SEARCH';
   const unit = basisUnit(product.basis);
   const extra = otherNutrients(product);
@@ -151,6 +194,63 @@ export function ProductDetailScreen({ route }: { route: { params: { productId: s
               nav.navigate('Main', { screen: 'ProductTab', params: { screen: 'Compare' } });
             }}
           />
+          <BottomSheet
+            visible={presetsOpen}
+            title="Pilih kategori generik"
+            onClose={() => {
+              setPresetsOpen(false);
+              setCustomQuery('');
+            }}
+          >
+            <AppText variant="subheadline" tone="secondary">
+              Pilih kategori yang paling mendekati {product.name} untuk mengisi nilai gizi yang masih kosong.
+            </AppText>
+            <View style={styles.presetChips}>
+              {presets.map((preset) => (
+                <FilterChip
+                  key={preset.id}
+                  label={preset.name}
+                  onPress={() => void fillWithGeneric(preset.id)}
+                />
+              ))}
+            </View>
+            <View style={styles.customSearch}>
+              <TextField
+                label="Atau cari jenis produk lain"
+                value={customQuery}
+                onChangeText={setCustomQuery}
+                placeholder="Contoh: saus sambal, keju, sarden"
+                returnKeyType="search"
+                onSubmitEditing={() => {
+                  if (customQuery.trim()) void fillWithGeneric(undefined, customQuery);
+                }}
+              />
+              <Button
+                label={estimating ? 'Mencari perkiraan…' : 'Cari perkiraan sejenis'}
+                type="secondary"
+                disabled={!customQuery.trim() || estimating}
+                onPress={() => void fillWithGeneric(undefined, customQuery)}
+              />
+            </View>
+            <Divider />
+            <Button
+              label="Isi manual dari kemasan"
+              type="tertiary"
+              onPress={() => {
+                setPresetsOpen(false);
+                nav.navigate('ManualProductForm', {
+                  barcode: scannedBarcode,
+                  prefill: {
+                    name: product.name,
+                    brand: product.brand,
+                    basis: product.basis,
+                    serving: product.serving,
+                    nutrientsPer100: product.nutrientsPer100,
+                  },
+                });
+              }}
+            />
+          </BottomSheet>
         </>
       }
     >
@@ -186,53 +286,96 @@ export function ProductDetailScreen({ route }: { route: { params: { productId: s
           </View>
         </View>
         <View style={styles.chips}>
+          {generic ? <StatusChip status="Perkiraan generik" /> : null}
           {product.verification === 'UNVERIFIED' ? <StatusChip status="Belum diverifikasi" /> : null}
           <StatusChip status={completenessChip[product.completeness]} />
         </View>
         <ProvenanceLine product={product} />
       </View>
 
-      {hasBasis ? <NutritionTable product={product} /> : (
-        <Banner type="info" title="Satuan data gizi belum tersedia" message="Anda dapat menambahkan produk sendiri dari informasi pada kemasan." />
-      )}
-
-      <Pressable
-        onPress={() => setExpanded((e) => !e)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        style={styles.disclosure}
-      >
-        <AppText variant="headline" style={styles.flex}>
-          Komposisi & alergen
-        </AppText>
-        <View style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }}>
-          <Icon name="chev-down" size={20} />
-        </View>
-      </Pressable>
-      {expanded ? (
-        <View style={{ gap: spacing.s }}>
-          {product.ingredientsText ? (
-            <AppText variant="subheadline">{product.ingredientsText}</AppText>
-          ) : (
-            <AppText variant="subheadlineItalic" tone="secondary">
-              Komposisi tidak tersedia
-            </AppText>
-          )}
-          <AppText variant="footnote" tone="secondary">
-            Alergen: {product.allergens && product.allergens.length ? product.allergens.join(', ') : 'tidak tercantum di sumber'}
-          </AppText>
-          {extra.map((k) => (
-            <NutrientRow
-              key={k}
-              nutrient={k}
-              valueA={product.nutrientsPer100[k]}
-              valueB={product.serving ? scaleValue(product.nutrientsPer100[k], product.serving.quantity) : undefined}
-              hasB={!!product.serving}
-              basisA={`per 100 ${unit === 'g' ? 'gram' : 'mililiter'}`}
-            />
-          ))}
-        </View>
+      {generic ? (
+        <Banner
+          type="info"
+          title="Nilai gizi merupakan perkiraan kategori"
+          message={
+            scannedBarcode
+              ? `Anda bisa langsung menilai porsi atau mencatat konsumsi, atau menyimpan perkiraan ini ke produk pribadi untuk barcode ${scannedBarcode}.`
+              : 'Anda bisa langsung menilai porsi atau mencatat konsumsi, atau menyimpan dan menyesuaikan nilainya ke produk pribadi.'
+          }
+          actionLabel="Simpan ke produk saya"
+          onAction={() =>
+            nav.navigate('ManualProductForm', {
+              prefill: {
+                name: product.name.replace(/\s*\(perkiraan generik\)$/i, ''),
+                barcode: scannedBarcode,
+                basis: product.basis,
+                serving: product.serving,
+                nutrientsPer100: product.nutrientsPer100,
+              },
+            })
+          }
+        />
+      ) : product.completeness !== 'COMPLETE' ? (
+        <Banner
+          type="info"
+          title={product.completeness === 'INSUFFICIENT' ? 'Nilai gizi belum tersedia' : 'Sebagian nilai gizi belum tersedia'}
+          message={
+            hasBasis
+              ? 'Anda dapat mengisi nilai gizi yang kosong dengan perkiraan generik dari rata-rata produk sejenis.'
+              : 'Satuan dan nilai gizi belum tersedia. Anda dapat melengkapi dengan perkiraan generik atau menambahkan data dari kemasan.'
+          }
+          actionLabel={estimating ? 'Menghitung perkiraan…' : 'Lengkapi dengan perkiraan generik'}
+          onAction={() => void fillWithGeneric()}
+        />
       ) : null}
+
+      {hasBasis ? (
+        <View style={styles.surfaceCard}>
+          <NutritionTable product={product} />
+        </View>
+      ) : product.completeness === 'COMPLETE' ? (
+        <Banner type="info" title="Satuan data gizi belum tersedia" message="Anda dapat menambahkan produk sendiri dari informasi pada kemasan." />
+      ) : null}
+
+      <View style={styles.disclosureCard}>
+        <Pressable
+          onPress={() => setExpanded((e) => !e)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          style={({ pressed }) => [styles.disclosure, pressed && styles.disclosurePressed]}
+        >
+          <AppText variant="headline" style={styles.flex}>
+            Komposisi & alergen
+          </AppText>
+          <View style={{ transform: [{ rotate: expanded ? '180deg' : '0deg' }] }}>
+            <Icon name="chev-down" size={20} />
+          </View>
+        </Pressable>
+        {expanded ? (
+          <View style={styles.disclosureBody}>
+            {product.ingredientsText ? (
+              <AppText variant="subheadline">{product.ingredientsText}</AppText>
+            ) : (
+              <AppText variant="subheadlineItalic" tone="secondary">
+                Komposisi tidak tersedia
+              </AppText>
+            )}
+            <AppText variant="footnote" tone="secondary">
+              Alergen: {product.allergens && product.allergens.length ? product.allergens.join(', ') : 'tidak tercantum di sumber'}
+            </AppText>
+            {extra.map((k) => (
+              <NutrientRow
+                key={k}
+                nutrient={k}
+                valueA={product.nutrientsPer100[k]}
+                valueB={product.serving ? scaleValue(product.nutrientsPer100[k], product.serving.quantity) : undefined}
+                hasB={!!product.serving}
+                basisA={`per 100 ${unit === 'g' ? 'gram' : 'mililiter'}`}
+              />
+            ))}
+          </View>
+        ) : null}
+      </View>
     </Screen>
   );
 }
@@ -241,13 +384,31 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   headerRow: { flexDirection: 'row', gap: spacing.m, alignItems: 'flex-start' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  presetChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.s },
+  customSearch: { gap: spacing.s },
+  surfaceCard: {
+    backgroundColor: colors.neutralWhite,
+    borderRadius: radius.verdict,
+    paddingHorizontal: spacing.l,
+    paddingVertical: spacing.m,
+  },
+  disclosureCard: {
+    backgroundColor: colors.neutralWhite,
+    borderRadius: radius.verdict,
+    overflow: 'hidden',
+  },
   disclosure: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.s,
+    paddingHorizontal: spacing.l,
     paddingVertical: spacing.m,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.labelQuaternary,
-    minHeight: 48,
+    minHeight: 52,
+  },
+  disclosurePressed: { backgroundColor: colors.neutralYellowGray },
+  disclosureBody: {
+    gap: spacing.s,
+    paddingHorizontal: spacing.l,
+    paddingBottom: spacing.l,
   },
 });

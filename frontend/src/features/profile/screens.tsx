@@ -2,12 +2,13 @@
  * 14. Profil & Pengaturan — N1 profil, N2 ubah profil, N3 tampilan & aksesibilitas, N4 keluar.
  * Field identitas dari Identity & Access (PENDING); tidak menambah field tanpa persetujuan.
  */
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { useRootNav } from '../../app/navigation/types';
 import { config } from '../../shared/api/config';
-import { errorMessage } from '../../shared/api/errors';
+import { errorMessage, toAppError } from '../../shared/api/errors';
 import {
   ActionBar,
   ActionLink,
@@ -19,6 +20,8 @@ import {
   InfoNote,
   Screen,
   SectionHeader,
+  Skeleton,
+  SurfaceRadiusProvider,
   TextField,
   Toggle,
   TopAppBar,
@@ -55,8 +58,16 @@ export function ProfileScreen() {
   const { status, queueSize, syncNow, syncing } = useOfflineData();
   const { online } = useConnectivity();
   const prefs = useAsync(() => assessmentService.getPreferences(), []);
+  const fitLink = useAsync(() => identityService.getAmbatufitStatus(), []);
   const [confirm, setConfirm] = useState(false);
   const activePrefs = (prefs.data ?? []).filter((p) => p.value != null || (p.ingredients?.length ?? 0) > 0).length;
+
+  useFocusEffect(
+    useCallback(() => {
+      prefs.reload();
+      fitLink.reload();
+    }, [prefs.reload, fitLink.reload]),
+  );
 
   const doLogout = async () => {
     setConfirm(false);
@@ -114,31 +125,51 @@ export function ProfileScreen() {
         <ActionLink label="Ubah profil" onPress={() => nav.navigate('EditProfile')} />
       </View>
 
-      <View>
+      <View style={styles.group}>
         <SectionHeader title="Preferensi dan data" variant="headline" />
-        <SettingsRow
-          icon="sliders"
-          title="Profil Preferensi"
-          subtitle={prefs.data ? `${activePrefs} preferensi aktif` : undefined}
-          onPress={() => nav.navigate('Main', { screen: 'ProfileTab', params: { screen: 'Preferences' } })}
-        />
-        <SettingsRow icon="lock" title="Nutrition Plan" subtitle="Dari Ambatufit, hanya baca" onPress={() => nav.navigate('NutritionPlan')} />
-        <SettingsRow icon="refresh" title="Status sinkronisasi" subtitle={syncChip[status]} onPress={() => nav.navigate('SyncStatus')} />
+        <View style={styles.card}>
+          <SettingsRow
+            icon="sliders"
+            title="Profil Preferensi"
+            subtitle={prefs.data ? `${activePrefs} preferensi aktif` : undefined}
+            onPress={() => nav.navigate('Main', { screen: 'ProfileTab', params: { screen: 'Preferences' } })}
+          />
+          <SettingsRow
+            icon="lock"
+            title="Nutrition Plan"
+            subtitle={fitLink.data?.linked ? 'Dari AmbatuFit, hanya baca' : 'Opsional · hubungkan AmbatuFit'}
+            onPress={() => nav.navigate('NutritionPlan')}
+          />
+          <SettingsRow
+            icon="user"
+            title="Akun AmbatuFit"
+            subtitle={fitLink.data?.linked ? (fitLink.data.email ?? 'Terhubung') : 'Belum terhubung (opsional)'}
+            onPress={() => nav.navigate('AmbatufitLink')}
+          />
+          <SettingsRow icon="refresh" title="Status sinkronisasi" subtitle={syncChip[status]} last onPress={() => nav.navigate('SyncStatus')} />
+        </View>
       </View>
 
-      <View>
+      <View style={styles.group}>
         <SectionHeader title="Pengaturan" variant="headline" />
-        <SettingsRow
-          icon="eye"
-          title="Tampilan & aksesibilitas"
-          subtitle="Ukuran teks mengikuti perangkat"
-          onPress={() => nav.navigate('AccessibilitySettings')}
-        />
-        <SettingsRow icon="info" title="Tentang AmbatuNourish" subtitle="Sumber data, batasan, dan privasi" onPress={() => nav.navigate('About')} />
-        <Pressable onPress={() => setConfirm(true)} accessibilityRole="button" style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}>
-          <Icon name="logout" size={20} color={colors.stateError} />
-          <AppText variant="subheadlineEmphasized" tone="error" style={styles.flex}>Keluar</AppText>
-        </Pressable>
+        <View style={styles.card}>
+          <SettingsRow
+            icon="eye"
+            title="Tampilan & aksesibilitas"
+            subtitle="Ukuran teks mengikuti perangkat"
+            onPress={() => nav.navigate('AccessibilitySettings')}
+          />
+          <SettingsRow icon="info" title="Tentang AmbatuNourish" subtitle="Sumber data, batasan, dan privasi" onPress={() => nav.navigate('About')} />
+          <SettingsRow icon="lock" title="Ubah kata sandi" subtitle="Perbarui kata sandi akun Anda" onPress={() => nav.navigate('ChangePassword')} />
+          <Pressable
+            onPress={() => setConfirm(true)}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.settingsRow, styles.settingsRowLast, pressed && styles.pressed]}
+          >
+            <Icon name="logout" size={20} color={colors.stateError} />
+            <AppText variant="subheadlineEmphasized" tone="error" style={styles.flex}>Keluar</AppText>
+          </Pressable>
+        </View>
       </View>
     </Screen>
   );
@@ -148,11 +179,13 @@ function SettingsRow({
   icon,
   title,
   subtitle,
+  last = false,
   onPress,
 }: {
   icon: IconName;
   title: string;
   subtitle?: string;
+  last?: boolean;
   onPress: () => void;
 }) {
   return (
@@ -160,7 +193,7 @@ function SettingsRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={[title, subtitle].filter(Boolean).join(', ')}
-      style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.settingsRow, last && styles.settingsRowLast, pressed && styles.pressed]}
     >
       <Icon name={icon} size={20} color={colors.labelSecondary} />
       <View style={styles.flex}>
@@ -208,18 +241,7 @@ export function EditProfileScreen() {
       actionBar={
         <ActionBar>
           <Button label="Simpan" onPress={save} loading={saving} />
-          <Button
-            label="Ganti kata sandi"
-            type="tertiary"
-            onPress={async () => {
-              try {
-                if (user) await identityService.requestPasswordReset(user.email);
-                toast({ message: 'Tautan atur ulang dikirim ke email Anda' });
-              } catch (e) {
-                toast({ message: errorMessage(e) });
-              }
-            }}
-          />
+          <Button label="Ubah kata sandi" type="tertiary" onPress={() => nav.navigate('ChangePassword')} />
         </ActionBar>
       }
     >
@@ -236,7 +258,257 @@ export function EditProfileScreen() {
         autoFocus
         autoComplete="name"
       />
-      <TextField label="Email" value={user?.email ?? ''} disabled helper="Email dikelola oleh layanan akun dan belum bisa diubah di sini." />
+      <TextField label="Email" value={user?.email ?? ''} disabled helper="Email terdaftar di akun AmbatuNourish Anda." />
+    </Screen>
+  );
+}
+
+export function ChangePasswordScreen() {
+  const nav = useRootNav();
+  const toast = useToast();
+  const { changePassword } = useSession();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ current?: string; next?: string; confirm?: string }>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    const nextErrors: { current?: string; next?: string; confirm?: string } = {};
+    if (!currentPassword) nextErrors.current = 'Masukkan kata sandi saat ini.';
+    if (newPassword.length < 6) nextErrors.next = 'Kata sandi baru minimal 6 karakter.';
+    else if (newPassword === currentPassword) nextErrors.next = 'Kata sandi baru harus berbeda dari kata sandi saat ini.';
+    if (confirmPassword !== newPassword) nextErrors.confirm = 'Konfirmasi kata sandi tidak cocok.';
+    setFieldErrors(nextErrors);
+    setFormError(null);
+    if (Object.keys(nextErrors).length > 0) return;
+
+    setSaving(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      toast({ message: 'Kata sandi diperbarui' });
+      nav.goBack();
+    } catch (e) {
+      const appErr = toAppError(e);
+      if (appErr.kind === 'VALIDATION' && appErr.fieldErrors) {
+        setFieldErrors({
+          current: appErr.fieldErrors.currentPassword,
+          next: appErr.fieldErrors.newPassword,
+        });
+      } else {
+        setFormError(errorMessage(appErr));
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Screen
+      gap={spacing.l}
+      keyboard
+      actionBar={
+        <ActionBar>
+          <Button label="Simpan kata sandi" onPress={save} loading={saving} />
+        </ActionBar>
+      }
+    >
+      <TopAppBar leading="close" onLeading={() => nav.goBack()} title="Ubah kata sandi" />
+      {formError ? <Banner type="offline" title="Belum tersimpan" message={formError} /> : null}
+      <TextField
+        label="Kata sandi saat ini"
+        value={currentPassword}
+        onChangeText={(t) => {
+          setCurrentPassword(t);
+          setFieldErrors((prev) => ({ ...prev, current: undefined }));
+        }}
+        error={fieldErrors.current}
+        secureTextEntry={!showCurrent}
+        autoComplete="current-password"
+        textContentType="password"
+        autoFocus
+        trailingIcon={showCurrent ? 'eye-off' : 'eye'}
+        trailingLabel={showCurrent ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+        onTrailingPress={() => setShowCurrent((s) => !s)}
+      />
+      <TextField
+        label="Kata sandi baru"
+        value={newPassword}
+        onChangeText={(t) => {
+          setNewPassword(t);
+          setFieldErrors((prev) => ({ ...prev, next: undefined }));
+        }}
+        error={fieldErrors.next}
+        secureTextEntry={!showNew}
+        autoComplete="new-password"
+        textContentType="newPassword"
+        trailingIcon={showNew ? 'eye-off' : 'eye'}
+        trailingLabel={showNew ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+        onTrailingPress={() => setShowNew((s) => !s)}
+      />
+      <TextField
+        label="Ulangi kata sandi baru"
+        value={confirmPassword}
+        onChangeText={(t) => {
+          setConfirmPassword(t);
+          setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
+        }}
+        error={fieldErrors.confirm}
+        secureTextEntry={!showNew}
+        autoComplete="new-password"
+        textContentType="newPassword"
+      />
+    </Screen>
+  );
+}
+
+export function AmbatufitLinkScreen() {
+  const nav = useRootNav();
+  const toast = useToast();
+  const status = useAsync(() => identityService.getAmbatufitStatus(), []);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const passwordRef = useRef<TextInputInstance>(null);
+
+  const link = async () => {
+    const trimmed = email.trim();
+    const errs: { email?: string; password?: string } = {};
+    if (!trimmed) errs.email = 'Email AmbatuFit wajib diisi.';
+    if (!password) errs.password = 'Kata sandi AmbatuFit wajib diisi.';
+    setFieldErrors(errs);
+    setFormError(null);
+    if (errs.email || errs.password) return;
+
+    setSubmitting(true);
+    try {
+      await identityService.linkAmbatufit(trimmed, password);
+      toast({ message: 'Akun AmbatuFit terhubung' });
+      nav.goBack();
+    } catch (e) {
+      const appErr = toAppError(e);
+      if (appErr.kind === 'VALIDATION' && appErr.fieldErrors) {
+        setFieldErrors({
+          email: appErr.fieldErrors.email,
+          password: appErr.fieldErrors.password,
+        });
+      } else {
+        setFormError(errorMessage(appErr));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const unlink = async () => {
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await identityService.unlinkAmbatufit();
+      toast({ message: 'Tautan AmbatuFit diputuskan' });
+      status.reload();
+    } catch (e) {
+      setFormError(errorMessage(e));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const linked = status.data?.linked;
+
+  return (
+    <Screen
+      gap={spacing.l}
+      keyboard
+      actionBar={
+        status.loading || status.error ? undefined : linked ? (
+          <ActionBar>
+            <Button label="Putuskan tautan AmbatuFit" type="destructive" onPress={unlink} loading={submitting} />
+          </ActionBar>
+        ) : (
+          <ActionBar>
+            <Button label="Hubungkan AmbatuFit" onPress={link} loading={submitting} />
+          </ActionBar>
+        )
+      }
+    >
+      <TopAppBar leading="close" onLeading={() => nav.goBack()} title="Akun AmbatuFit" />
+      {status.loading ? (
+        <Skeleton width="100%" height={140} />
+      ) : status.error ? (
+        <Banner
+          type="offline"
+          title="Status tautan belum dapat dimuat"
+          message={errorMessage(status.error)}
+          actionLabel="Coba lagi"
+          onAction={status.reload}
+        />
+      ) : linked ? (
+        <>
+          {formError ? <Banner type="partnerUnavailable" title="Belum dapat diputuskan" message={formError} /> : null}
+          <View style={styles.identity}>
+            <View style={styles.avatar} accessible={false} importantForAccessibility="no-hide-descendants">
+              <Icon name="cloud-check" size={24} color={colors.neutralWhite} />
+            </View>
+            <View style={styles.identityText}>
+              <AppText variant="footnoteEmphasized" style={styles.brandText}>Terhubung</AppText>
+              {status.data?.name ? <AppText variant="title2">{status.data.name}</AppText> : null}
+              {status.data?.email ? <AppText variant="footnote" tone="secondary">{status.data.email}</AppText> : null}
+            </View>
+          </View>
+          <InfoNote icon="info">
+            Target Nutrition Plan, penawaran konsultasi ahli, dan sinkronisasi catatan makan ke AmbatuFit aktif untuk akun ini.
+          </InfoNote>
+        </>
+      ) : (
+        <>
+          <InfoNote icon="info">
+            Opsional. Hubungkan akun AmbatuFit Anda untuk menarik target Nutrition Plan dan menyinkronkan catatan konsumsi. Akun AmbatuNourish Anda tetap dapat dipakai penuh tanpa menghubungkan AmbatuFit.
+          </InfoNote>
+          {formError ? <Banner type="partnerUnavailable" title="Belum dapat terhubung" message={formError} /> : null}
+          <TextField
+            label="Email AmbatuFit"
+            value={email}
+            onChangeText={(t) => {
+              setEmail(t);
+              setFieldErrors((prev) => ({ ...prev, email: undefined }));
+            }}
+            error={fieldErrors.email}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            textContentType="emailAddress"
+            returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+            disabled={submitting}
+          />
+          <TextField
+            ref={passwordRef}
+            label="Kata sandi AmbatuFit"
+            value={password}
+            onChangeText={(t) => {
+              setPassword(t);
+              setFieldErrors((prev) => ({ ...prev, password: undefined }));
+            }}
+            error={fieldErrors.password}
+            secureTextEntry={!showPassword}
+            autoComplete="current-password"
+            textContentType="password"
+            returnKeyType="go"
+            onSubmitEditing={link}
+            trailingIcon={showPassword ? 'eye-off' : 'eye'}
+            trailingLabel={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+            onTrailingPress={() => setShowPassword((s) => !s)}
+            disabled={submitting}
+          />
+        </>
+      )}
     </Screen>
   );
 }
@@ -331,7 +603,8 @@ export function AboutScreen() {
 
       {config.useMock ? (
         <View style={styles.demo}>
-          <AppText variant="headline">Mode demo (data contoh)</AppText>
+          <SurfaceRadiusProvider radius={radius.surface} padding={spacing.l} borderWidth={1}>
+            <AppText variant="headline">Mode demo (data contoh)</AppText>
           <AppText variant="footnote" tone="secondary">
             Aplikasi berjalan dengan fixture di perangkat karena kontrak API belum tersedia. Gunakan pengaturan ini untuk mencoba
             state di Figma.
@@ -370,6 +643,7 @@ export function AboutScreen() {
           <AppText variant="caption1" tone="secondary">
             Akun demo: rani.pratiwi@email.com / demo12345. Barcode 8990001112223 = ditemukan, 8991234567890 = tidak ditemukan.
           </AppText>
+          </SurfaceRadiusProvider>
         </View>
       ) : null}
       <AppText variant="caption1" tone="secondary">
@@ -381,6 +655,7 @@ export function AboutScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
+  brandText: { color: colors.brandGreen },
   identity: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.m,
     padding: spacing.l, borderRadius: radius.verdict, backgroundColor: colors.neutralGreenGray },
   identityText: { flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: spacing.xxs },
@@ -395,6 +670,14 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.labelQuaternary,
     minHeight: MIN_TOUCH,
+  },
+  settingsRowLast: { borderBottomWidth: 0 },
+  group: { gap: spacing.xs },
+  card: {
+    backgroundColor: colors.neutralWhite,
+    borderRadius: radius.verdict,
+    paddingHorizontal: spacing.l,
+    paddingVertical: spacing.xs,
   },
   preview: { backgroundColor: colors.neutralYellowGray, borderRadius: radius.surface, padding: spacing.l, gap: 6 },
   toggleRow: {

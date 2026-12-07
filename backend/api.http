@@ -57,3 +57,19 @@ Authorization: Bearer {{login.response.body.$.token}}
 ### Ringkasan gizi, sesuaikan tanggal
 GET {{baseUrl}}/consumption/daily-summary?date=2026-11-21&timezone=Asia%2FJakarta
 Authorization: Bearer {{login.response.body.$.token}}
+
+### Cari makanan AmbatuEat
+GET {{baseUrl}}/regional-foods?q=gudeg
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Jalur kuliner AmbatuEat
+GET {{baseUrl}}/walking-trails?area=Yogyakarta&limit=20
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Target plan aktif AmbatuFit
+GET {{baseUrl}}/nutrition-plan
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Target ringkasan harian
+GET {{baseUrl}}/consumption/daily-targets
+Authorization: Bearer {{login.response.body.$.token}}

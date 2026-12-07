@@ -30,14 +30,24 @@ RAW_PRODUCT = {
 class FakeOFF:
     def __init__(self):
         self.fail = False
+        self.extra = []
 
     def lookup(self, barcode):
         if self.fail:
             raise ApiError(504, 'OFF_TIMEOUT', 'OFF timeout')
-        return map_product(RAW_PRODUCT) if barcode == BARCODE else None
+        if barcode == BARCODE:
+            return map_product(RAW_PRODUCT)
+        for item in self.extra:
+            if item.get('barcode') == barcode:
+                return item
+        return None
 
     def search(self, query):
-        return [map_product(RAW_PRODUCT)] if query.lower() in RAW_PRODUCT['product_name'].lower() else []
+        if self.fail:
+            raise ApiError(504, 'OFF_TIMEOUT', 'OFF timeout')
+        pool = [map_product(RAW_PRODUCT), *self.extra]
+        words = query.lower().split()
+        return [item for item in pool if all(w in f"{item['product_name'] if 'product_name' in item else item['name']}".lower() for w in words)]
 
 
 class ApiTests(unittest.TestCase):
@@ -99,6 +109,18 @@ class ApiTests(unittest.TestCase):
         session = self.call('POST', '/auth/login', 200, {'email': 'sari@example.test', 'password': 'Password123'})
         self.assertEqual(self.call('GET', '/auth/me', 200, token=session['token']), session['user'])
         self.assertEqual(self.call('PATCH', '/auth/me', 200, {'name': 'Nama baru', 'id': 'ignored'}, session['token'])['name'], 'Nama baru')
+        wrong = self.call('POST', '/auth/change-password', 422,
+                          {'currentPassword': 'WrongPassword', 'newPassword': 'NewPassword123'}, session['token'])
+        self.assertIn('currentPassword', wrong['data'])
+        same = self.call('POST', '/auth/change-password', 422,
+                         {'currentPassword': 'Password123', 'newPassword': 'Password123'}, session['token'])
+        self.assertIn('newPassword', same['data'])
+        changed = self.call('POST', '/auth/change-password', 200,
+                            {'currentPassword': 'Password123', 'newPassword': 'NewPassword123'}, session['token'])
+        self.assertEqual(changed['status'], 'password_updated')
+        self.call('GET', '/auth/me', 401, token=session['token'])
+        self.call('POST', '/auth/login', 401, {'email': 'sari@example.test', 'password': 'Password123'})
+        session = self.call('POST', '/auth/login', 200, {'email': 'sari@example.test', 'password': 'NewPassword123'})
         self.call('POST', '/auth/logout', 204, token=session['token'])
         self.call('GET', '/auth/me', 401, token=session['token'])
         expected = self.call('POST', '/auth/reset-password', 503, {'email': 'sari@example.test'})
@@ -157,6 +179,59 @@ class ApiTests(unittest.TestCase):
         self.off.fail = False
         self.call('GET', '/products/barcode/0000000000000', 404, token=self.token)
         self.call('DELETE', '/manual-products/' + manual['id'], 204, token=self.token)
+
+    def test_generic_estimate_averages_catalog_and_falls_back_to_preset(self):
+        presets = self.call('GET', '/products/generic-presets', 200, token=self.token)
+        self.assertIn('air-mineral', [p['id'] for p in presets])
+        self.off.extra = [
+            map_product({
+                'code': '8996001301012', 'product_name': 'Le Minerale Air Mineral', 'quantity': '600 ml',
+                'nutrition_data_per': '100ml', 'nutriments': {'energy-kcal_100g': 0, 'sugars_100g': 0, 'sodium_100g': 0.002},
+            }),
+            map_product({
+                'code': '8996001301029', 'product_name': 'Cleo Air Mineral', 'quantity': '550 ml',
+                'nutrition_data_per': '100ml', 'nutriments': {'energy-kcal_100g': 0, 'sugars_100g': 0, 'sodium_100g': 0},
+            }),
+        ]
+        averaged = self.call('POST', '/products/generic-estimate', 201,
+                             {'query': 'aqua air mineral', 'barcode': '8998887776665'}, self.token)
+        self.assertEqual(averaged['source'], 'GENERIC_ESTIMATE')
+        self.assertEqual(averaged['verification'], 'UNVERIFIED')
+        self.assertEqual(averaged['genericEstimate']['method'], 'CATALOG_AVERAGE')
+        self.assertEqual(averaged['genericEstimate']['sampleCount'], 2)
+        self.assertEqual(averaged['nutrientsPer100']['sodium'], 1.0)
+        self.assertEqual(averaged['nutrientsPer100']['fat'], 0)
+        self.assertEqual(averaged['completeness'], 'COMPLETE')
+        self.call('GET', '/products/' + averaged['id'], 404, token=self.other)
+        assessed = self.call('POST', '/assessment/product', 200,
+                             {'productId': averaged['id'], 'portion': {'quantity': 200, 'unit': 'ml'}}, self.token)
+        self.assertEqual(assessed['productSource'], 'GENERIC_ESTIMATE')
+        incomplete_aqua = map_product({'code': '8996001309999', 'product_name': 'Aqua btl', 'brands': 'Danone'})
+        self.off.extra.append(incomplete_aqua)
+        aqua = self.call('GET', '/products/barcode/8996001309999', 200, token=self.token)
+        self.assertEqual(aqua['completeness'], 'INSUFFICIENT')
+        filled_aqua = self.call('POST', '/products/generic-estimate', 201,
+                                {'productId': aqua['id'], 'barcode': '8996001309999'}, self.token)
+        self.assertEqual(filled_aqua['basis'], 'VOLUME')
+        self.assertEqual(filled_aqua['completeness'], 'COMPLETE')
+        self.assertEqual(filled_aqua['nutrientsPer100']['sodium'], 1.0)
+        self.assertEqual(filled_aqua['nutrientsPer100']['energy'], 0)
+        stale_cached = self.call('POST', '/products/generic-estimate', 201,
+                                 {'productId': 'cached_only_id', 'query': 'Madu Tj', 'barcode': '8996001308888'}, self.token)
+        self.assertEqual(stale_cached['completeness'], 'COMPLETE')
+        self.assertEqual(stale_cached['genericEstimate']['scannedBarcode'], '8996001308888')
+        self.off.fail = True
+        fallback = self.call('POST', '/products/generic-estimate', 201,
+                             {'presetId': 'teh-manis', 'barcode': '8998887776665'}, self.token)
+        self.assertEqual(fallback['genericEstimate']['method'], 'CATEGORY_PRESET')
+        self.assertEqual(fallback['nutrientsPer100']['energy'], 36)
+        self.call('POST', '/products/generic-estimate', 404, {'query': 'makanan tidak dikenal'}, self.token)
+        self.off.fail = False
+        saved = self.call('POST', '/manual-products', 201, {
+            'name': 'Aqua', 'barcode': '8998887776665', 'basis': averaged['basis'],
+            'nutrientsPer100': {'energy': 0, 'sugar': 0, 'sodium': 1},
+        }, self.token)
+        self.assertEqual(self.call('GET', '/products/barcode/8998887776665', 200, token=self.token)['id'], saved['id'])
 
     def test_assessment_user_rules_and_partner_scope(self):
         product = self.create_product()

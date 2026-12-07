@@ -1,6 +1,8 @@
 import { Lora_500Medium } from '@expo-google-fonts/lora/500Medium';
+import { Lora_600SemiBold } from '@expo-google-fonts/lora/600SemiBold';
 import { PublicSans_400Regular } from '@expo-google-fonts/public-sans/400Regular';
 import { PublicSans_400Regular_Italic } from '@expo-google-fonts/public-sans/400Regular_Italic';
+import { PublicSans_500Medium } from '@expo-google-fonts/public-sans/500Medium';
 import { PublicSans_600SemiBold } from '@expo-google-fonts/public-sans/600SemiBold';
 import { PublicSans_700Bold } from '@expo-google-fonts/public-sans/700Bold';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
@@ -34,7 +36,9 @@ function AppContent() {
   const finishLaunch = useCallback(() => setLaunched(true), []);
   const [fontsLoaded, fontError] = useFonts({
     Lora_500Medium,
+    Lora_600SemiBold,
     PublicSans_400Regular,
+    PublicSans_500Medium,
     PublicSans_600SemiBold,
     PublicSans_400Regular_Italic,
     PublicSans_700Bold,
@@ -89,6 +93,6 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.neutralWhite },
+  root: { flex: 1, backgroundColor: colors.canvas },
   content: { flex: 1 },
 });

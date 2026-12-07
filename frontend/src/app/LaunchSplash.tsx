@@ -4,15 +4,12 @@ import { Animated, Platform, StyleSheet, View, useWindowDimensions } from 'react
 
 import { useUiPrefs } from '../shared/state/PreferencesUiProvider';
 import { colors } from '../shared/theme';
-import { SplashGlow, SplashWordmark } from './SplashArtwork';
+import { SplashWordmark } from './SplashArtwork';
 
 const MIN_VISIBLE_MS = 1500;
-const FADE_MS = 350;
-// Welcome frame 139:3445 and its exported blur layers, including their outsets.
+const FADE_MS = 280;
 const FRAME_WIDTH = 412;
 const FRAME_HEIGHT = 917;
-const EDGE_SIZE = 1000;
-const EDGE_OFFSET = 670;
 
 export function LaunchSplash({ ready, onFinish }: { ready: boolean; onFinish: () => void }) {
   const { width, height } = useWindowDimensions();
@@ -21,8 +18,6 @@ export function LaunchSplash({ ready, onFinish }: { ready: boolean; onFinish: ()
   const [laidOut, setLaidOut] = useState(false);
   const [shownAt, setShownAt] = useState<number | null>(null);
   const scale = Math.min(width / FRAME_WIDTH, height / FRAME_HEIGHT, 1.15);
-  const edgeSize = EDGE_SIZE * scale;
-  const edgeOffset = -EDGE_OFFSET * scale;
 
   useEffect(() => {
     if (!laidOut) return;
@@ -58,12 +53,6 @@ export function LaunchSplash({ ready, onFinish }: { ready: boolean; onFinish: ()
       onLayout={() => setLaidOut(true)}
       style={[styles.splash, { opacity }]}
     >
-      <View style={[styles.edge, { top: edgeOffset }]}>
-        <SplashGlow edge="top" size={edgeSize} />
-      </View>
-      <View style={[styles.edge, styles.flippedEdge, { bottom: edgeOffset }]}>
-        <SplashGlow edge="bottom" size={edgeSize} />
-      </View>
       <SplashWordmark scale={scale} />
     </Animated.View>
   );
@@ -75,8 +64,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    backgroundColor: colors.neutralWhite,
+    backgroundColor: colors.canvas,
   },
-  edge: { position: 'absolute', alignSelf: 'center' },
-  flippedEdge: { transform: [{ rotate: '180deg' }] },
 });

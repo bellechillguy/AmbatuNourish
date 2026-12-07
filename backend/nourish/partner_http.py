@@ -47,9 +47,10 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class JsonPartnerHttp:
-    def __init__(self, base_url, headers=None, *, timeout=4):
+    def __init__(self, base_url, headers=None, *, timeout=4, allow_internal_http=False):
         parts = urlsplit(base_url)
-        local_http = parts.scheme == 'http' and parts.hostname in ('127.0.0.1', '::1', 'localhost')
+        allowed_http = ('127.0.0.1', '::1', 'localhost', 'integration') if allow_internal_http else ('127.0.0.1', '::1', 'localhost')
+        local_http = parts.scheme == 'http' and parts.hostname in allowed_http
         if (not parts.hostname or not (parts.scheme == 'https' or local_http)
                 or parts.username is not None or parts.password is not None
                 or parts.query or parts.fragment):
@@ -60,7 +61,7 @@ class JsonPartnerHttp:
         self.opener = build_opener(NoRedirect())
 
     def request(self, path, *, method='GET', body=None, query=None, token=None):
-        headers = {'Accept': 'application/json', **self.headers}
+        headers = {'Accept': 'application/json', 'User-Agent': 'AmbatuNourish/0.1', **self.headers}
         if body is not None:
             headers['Content-Type'] = 'application/json'
         if token is not None:
@@ -94,13 +95,19 @@ class JsonPartnerHttp:
 
 class IntegrationClient:
     def __init__(self, url, key):
-        self.http = JsonPartnerHttp(url, {'X-Integration-Key': key}, timeout=5)
+        self.http = JsonPartnerHttp(url, {'X-Integration-Key': key}, timeout=10, allow_internal_http=True)
 
     def request(self, path, *, identity=False, detail=False, **options):
         status, data = self.http.request(path, **options)
         if status == 200:
             return data
         code = data.get('code') if isinstance(data, dict) else None
+        if identity and status == 422 and code == 'VALIDATION':
+            field = data.get('field')
+            if field in ('email', 'password', 'name', 'currentPassword', 'newPassword'):
+                raise invalid(field, data.get('message', 'Periksa isian Anda.'))
+        if identity and status == 503 and code == 'ACCOUNT_CREATED_LOGIN_REQUIRED':
+            raise ApiError(status, code, 'Akun telah dibuat. Silakan masuk dengan email dan kata sandi Anda.')
         if status == 503 and code == 'CONTRACT_PENDING':
             raise pending()
         if status == 502 and code == 'PARTNER_INVALID_RESPONSE':

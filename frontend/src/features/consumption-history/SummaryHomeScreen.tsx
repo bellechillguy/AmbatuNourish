@@ -100,11 +100,13 @@ function DailySummaryView({ date, onDate }: { date: string; onDate: (date: strin
               {incomplete} catatan memiliki data gizi yang belum lengkap.
             </InfoNote>
           ) : null}
-          <View>
+          <View style={styles.section}>
             <SectionHeader title="Rincian gizi" />
-            {SUMMARY_METRICS.filter((metric) => metric !== 'energy').map((metric) => (
-              <MetricSummary key={metric} metric={metric} summary={summary} />
-            ))}
+            <View style={styles.breakdownCard}>
+              {SUMMARY_METRICS.filter((metric) => metric !== 'energy').map((metric, index, arr) => (
+                <MetricSummary key={metric} metric={metric} summary={summary} last={index === arr.length - 1} />
+              ))}
+            </View>
           </View>
           {!hasTargets ? (
             <View style={styles.targetNote}>
@@ -121,7 +123,17 @@ function DailySummaryView({ date, onDate }: { date: string; onDate: (date: strin
   );
 }
 
-function MetricSummary({ metric, summary, featured = false }: { metric: SummaryMetric; summary: DailySummary; featured?: boolean }) {
+function MetricSummary({
+  metric,
+  summary,
+  featured = false,
+  last = false,
+}: {
+  metric: SummaryMetric;
+  summary: DailySummary;
+  featured?: boolean;
+  last?: boolean;
+}) {
   const label = NUTRIENT_LABEL[metric];
   const unit = NUTRIENT_UNIT[metric];
   const value = summary.totals[metric];
@@ -136,7 +148,7 @@ function MetricSummary({ metric, summary, featured = false }: { metric: SummaryM
 
   return (
     <View
-      style={featured ? styles.featuredMetric : styles.metric}
+      style={featured ? styles.featuredMetric : [styles.metric, last && styles.metricLast]}
       accessible accessibilityLabel={`${label}, ${valueLabel}${targetLabel}${missingLabel}`}
     >
       <View style={[styles.metricRow, featured && styles.featuredRow]}>
@@ -225,15 +237,22 @@ const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   section: { gap: spacing.xs },
   dateSelector: { flexDirection: 'row', alignItems: 'center', gap: spacing.s },
-  dateButton: { backgroundColor: colors.neutralWhite, borderWidth: 1, borderColor: colors.borderStrong },
+  dateButton: { backgroundColor: colors.neutralWhite },
   nextDay: { width: MIN_TOUCH, height: MIN_TOUCH, borderRadius: radius.field, alignItems: 'center', justifyContent: 'center' },
   dateCenter: { flex: 1, alignItems: 'center', gap: spacing.xxs },
   pressed: { backgroundColor: colors.neutralYellowGray },
   disabled: { opacity: 0.45 },
   energy: { padding: spacing.l, borderRadius: radius.verdict, backgroundColor: colors.neutralGreenGray, gap: spacing.s },
+  breakdownCard: {
+    backgroundColor: colors.neutralWhite,
+    borderRadius: radius.verdict,
+    paddingHorizontal: spacing.l,
+    paddingVertical: spacing.xs,
+  },
   emptyDay: { padding: spacing.l, borderRadius: radius.verdict, backgroundColor: colors.neutralYellowGray, gap: spacing.xs },
   featuredMetric: { gap: spacing.xs },
   metric: { paddingVertical: spacing.m, gap: spacing.xs, borderBottomWidth: 1, borderBottomColor: colors.labelQuaternary },
+  metricLast: { borderBottomWidth: 0 },
   metricRow: { flexDirection: 'row', alignItems: 'baseline', columnGap: spacing.s, flexWrap: 'wrap' },
   featuredRow: { justifyContent: 'space-between' },
   metricLabel: { flexGrow: 1 },

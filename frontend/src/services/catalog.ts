@@ -6,17 +6,26 @@ import { config } from '../shared/api/config';
 import { AppError } from '../shared/api/errors';
 import { request } from '../shared/api/ApiService';
 import { emptyFacts } from '../shared/domain/nutrients';
-import type { ManualProductInput, NutrientKey, Product, ProductSummary } from '../shared/domain/types';
+import type { GenericPreset, ManualProductInput, NutrientKey, Product, ProductSummary } from '../shared/domain/types';
 import { DEMO_BARCODE_NOT_FOUND, demoProducts } from './fixtures';
 import { delay, ensureOnline } from './network';
 
 export type SourceFilter = 'ALL' | 'OPEN_FOOD_FACTS' | 'USER_ENTERED';
+
+export interface GenericEstimateInput {
+  query?: string;
+  presetId?: string;
+  productId?: string;
+  barcode?: string;
+}
 
 export interface CatalogService {
   lookupBarcode(barcode: string): Promise<Product | null>;
   search(query: string, filter: SourceFilter, discover?: boolean): Promise<ProductSummary[]>;
   getProduct(id: string): Promise<Product>;
   listMyProducts(): Promise<ProductSummary[]>;
+  listGenericPresets(): Promise<GenericPreset[]>;
+  estimateGeneric(input: GenericEstimateInput): Promise<Product>;
   createManualProduct(input: ManualProductInput): Promise<Product>;
   updateManualProduct(id: string, input: ManualProductInput): Promise<Product>;
   deleteManualProduct(id: string): Promise<void>;
@@ -87,6 +96,14 @@ class HttpCatalogService implements CatalogService {
     }
   }
 
+  listGenericPresets(): Promise<GenericPreset[]> {
+    return request<GenericPreset[]>('/products/generic-presets');
+  }
+
+  async estimateGeneric(input: GenericEstimateInput): Promise<Product> {
+    return normalize(await request<Product>('/products/generic-estimate', { method: 'POST', body: input }));
+  }
+
   async createManualProduct(input: ManualProductInput): Promise<Product> {
     return normalize(await request<Product>('/manual-products', { method: 'POST', body: input }));
   }
@@ -151,6 +168,64 @@ class MockCatalogService implements CatalogService {
   async listMyProducts(): Promise<ProductSummary[]> {
     await delay(200);
     return this.products.filter((p) => p.source === 'USER_ENTERED').map(toSummary);
+  }
+
+  async listGenericPresets(): Promise<GenericPreset[]> {
+    await delay(100);
+    return [
+      { id: 'air-mineral', name: 'Air mineral', basis: 'VOLUME', serving: { quantity: 600, unit: 'ml', sourceText: 'per botol rata-rata' } },
+      { id: 'teh-manis', name: 'Teh manis kemasan', basis: 'VOLUME', serving: { quantity: 350, unit: 'ml', sourceText: 'per botol rata-rata' } },
+      { id: 'susu-uht', name: 'Susu UHT putih', basis: 'VOLUME', serving: { quantity: 250, unit: 'ml', sourceText: 'per kotak rata-rata' } },
+      { id: 'roti-tawar', name: 'Roti tawar', basis: 'MASS', serving: { quantity: 60, unit: 'g', sourceText: 'per 2 lembar rata-rata' } },
+      { id: 'mi-instan', name: 'Mi instan', basis: 'MASS', serving: { quantity: 85, unit: 'g', sourceText: 'per bungkus rata-rata' } },
+      { id: 'saus-sambal', name: 'Saus sambal / cabai', basis: 'VOLUME', serving: { quantity: 15, unit: 'ml', sourceText: 'per sendok makan rata-rata' } },
+      { id: 'saus-tomat', name: 'Saus tomat', basis: 'VOLUME', serving: { quantity: 15, unit: 'ml', sourceText: 'per sendok makan rata-rata' } },
+      { id: 'kecap-manis', name: 'Kecap manis', basis: 'VOLUME', serving: { quantity: 15, unit: 'ml', sourceText: 'per sendok makan rata-rata' } },
+    ];
+  }
+
+  async estimateGeneric(input: GenericEstimateInput): Promise<Product> {
+    await delay(300);
+    ensureOnline();
+    const base = input.productId ? this.products.find((p) => p.id === input.productId) : undefined;
+    const presets = await this.listGenericPresets();
+    const q = (input.query ?? base?.name ?? '').trim().toLowerCase();
+    const preset = input.presetId ? presets.find((p) => p.id === input.presetId) : presets.find((p) => q && (p.name.toLowerCase().includes(q)
+      || (q.includes('air') || q.includes('aqua')) && p.id === 'air-mineral'
+      || (q.includes('sambal') || q.includes('cabe') || q.includes('cabai')) && p.id === 'saus-sambal'
+      || q.includes('kecap') && p.id === 'kecap-manis'));
+    const per100 = preset?.id === 'air-mineral'
+      ? { ...emptyFacts(), energy: 0, protein: 0, carbohydrate: 0, fat: 0, sugar: 0, sodium: 1 }
+      : preset?.id === 'saus-sambal'
+        ? { ...emptyFacts(), energy: 95, protein: 1.3, carbohydrate: 22, fat: 0.4, sugar: 14, sodium: 1850, transFat: 0, fiber: 1.5 }
+        : preset?.id === 'kecap-manis'
+          ? { ...emptyFacts(), energy: 270, protein: 4.5, carbohydrate: 63, fat: 0.2, sugar: 55, sodium: 3200, transFat: 0, fiber: 0.5 }
+          : { ...emptyFacts(), energy: 62, protein: 3, carbohydrate: 5, fat: 3, sugar: 5, sodium: 45 };
+    if (!preset) throw new AppError('NOT_FOUND');
+    const merged = { ...per100 };
+    if (base) {
+      (Object.keys(base.nutrientsPer100) as NutrientKey[]).forEach((k) => {
+        if (base.nutrientsPer100[k] !== null) merged[k] = base.nutrientsPer100[k];
+      });
+    }
+    const product: Product = {
+      id: `g-${Date.now()}`,
+      name: base ? `${base.name} (perkiraan generik)` : `${preset.name} (perkiraan generik)`,
+      brand: base?.brand,
+      basis: preset.basis,
+      basisKnown: true,
+      serving: base?.serving ?? preset.serving,
+      nutrientsPer100: merged,
+      displayNutrients: DISPLAY_DEFAULT,
+      source: 'GENERIC_ESTIMATE',
+      verification: 'UNVERIFIED',
+      completeness: 'COMPLETE',
+      missingFields: [],
+      createdAt: new Date().toISOString(),
+      genericEstimate: { method: 'CATEGORY_PRESET', categoryName: preset.name, scannedBarcode: input.barcode ?? base?.barcode },
+    };
+    this.products.unshift(product);
+    return product;
   }
 
   async createManualProduct(input: ManualProductInput): Promise<Product> {

@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../../shared/components/AppText';
 import { Icon, type IconName } from '../../shared/components/Icon';
-import { MIN_TOUCH, colors, spacing } from '../../shared/theme';
+import { MIN_TOUCH, colors, radius, spacing } from '../../shared/theme';
 
 const TABS: Record<string, { label: string; icon: IconName }> = {
   HomeTab: { label: 'Beranda', icon: 'home' },
@@ -41,8 +41,9 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
-              <View style={[styles.marker, focused && styles.markerActive]} />
-              <Icon name={tab.icon} size={22} color={focused ? colors.brandGreen : colors.labelSecondary} />
+              <View style={[styles.iconPill, focused && styles.iconPillActive]}>
+                <Icon name={tab.icon} size={20} color={focused ? colors.brandGreen : colors.labelSecondary} />
+              </View>
               <AppText
                 variant={focused ? 'caption2Emphasized' : 'caption2'}
                 tone="secondary"
@@ -64,13 +65,20 @@ const styles = StyleSheet.create({
   bar: {
     backgroundColor: colors.neutralWhite,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderStrong,
+    borderTopColor: colors.labelQuaternary,
     paddingHorizontal: spacing.xs,
+    paddingTop: spacing.xs,
   },
   tabList: { flexDirection: 'row', width: '100%', maxWidth: 640, alignSelf: 'center' },
-  tab: { flex: 1, minHeight: MIN_TOUCH, alignItems: 'center', gap: spacing.xs, paddingBottom: spacing.xs },
-  marker: { width: 22, height: 3, backgroundColor: 'transparent', marginBottom: spacing.xxs },
-  markerActive: { backgroundColor: colors.brandGreen, borderBottomLeftRadius: 2, borderBottomRightRadius: 2 },
+  tab: { flex: 1, minHeight: MIN_TOUCH, alignItems: 'center', justifyContent: 'center', gap: spacing.xxs, paddingVertical: spacing.xs },
+  iconPill: {
+    paddingHorizontal: spacing.ml,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPillActive: { backgroundColor: colors.neutralGreenGray },
   activeLabel: { color: colors.brandGreen },
-  pressed: { backgroundColor: colors.neutralYellowGray },
+  pressed: { opacity: 0.7 },
 });
