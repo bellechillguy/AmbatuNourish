@@ -4,6 +4,7 @@
     "slug": "ambatunourish",
     "version": "0.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F8F6EF",
     "ios": {
@@ -17,10 +18,19 @@
     "android": {
       "package": "id.ambatunourish.app",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F8F6EF"
       },
       "softwareKeyboardLayoutMode": "resize",
-      "permissions": ["CAMERA", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "VIBRATE"]
+      "permissions": [
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "VIBRATE",
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "plugins": [
       [
@@ -46,6 +56,11 @@
           "locationWhenInUsePermission": "Lokasi dipakai sekali untuk mencari restoran terdekat lewat Ambatueat, hanya saat Anda membuka fitur ini."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "197c05eb-c341-4221-8268-5c0f94d651f3"
+      }
+    }
   }
 }
