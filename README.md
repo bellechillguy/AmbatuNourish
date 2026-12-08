@@ -125,7 +125,7 @@ Untuk host tanpa timer, jalankan `git pull --ff-only origin backend` dari folder
 | Health check | `https://stb.stei.fun/health` |
 | Repo dan dokumentasi | [AmbatuNourish](https://github.com/bellechillguy/AmbatuNourish/blob/main/backend/API.md) |
 
-Untuk membuka API publik dari Expo, gunakan `EXPO_PUBLIC_API_URL=https://stb.stei.fun/api/v1` di `frontend/.env` dan mulai ulang Metro. `/api` lama tetap bisa dipakai klien yang sudah terpasang. Login dengan akun AmbatuFit memerlukan konfigurasi layanan integrasi di bawah ini. Pengujian akun lokal memakai override development dan volume sendiri.
+Untuk membuka API publik dari Expo, gunakan `EXPO_PUBLIC_API_URL=https://stb.stei.fun/api/v1` di `frontend/.env` dan mulai ulang Metro. `/api` lama tetap bisa dipakai klien yang sudah terpasang. Login dengan akun AmbatuFit memerlukan konfigurasi pada bagian [Integrasi layanan mitra](#integrasi-layanan-mitra). Pengujian akun lokal memakai override development dan volume sendiri.
 
 Migration SQL pada `backend/nourish/migrations` berjalan berurutan dan atomik saat startup. Sebelum upgrade, buat cadangan dengan SQLite online backup. Uji pemulihan pada volume staging. Untuk rollback skema, hentikan backend, pulihkan cadangan lengkap sebelum upgrade ke volume terpisah, lalu gunakan image versi yang sesuai.
 
@@ -134,6 +134,19 @@ docker compose exec core python -c 'import sqlite3; a=sqlite3.connect("/data/nou
 docker compose cp core:/tmp/nourish-backup.sqlite3 ./nourish-backup.sqlite3
 ```
 
+## Build APK Android (EAS Build)
+
+Konfigurasi build Android tersedia di [frontend/eas.json](frontend/eas.json). Profil `preview` dan `production` menghasilkan berkas `.apk` yang sudah diarahkan ke `https://stb.stei.fun/api/v1` (`EXPO_PUBLIC_USE_MOCK=false`).
+
+```sh
+cd frontend
+npx eas-cli login
+npx eas-cli build -p android --profile preview
+```
+
+- **Halaman build EAS:** [EAS Build (preview APK)](https://expo.dev/accounts/bellechillguys-team/projects/ambatunourish/builds/0b3d06b9-ad75-4868-8a7a-76cd3ac71931)
+- **Unduhan APK (Google Drive):** [AmbatuNourish-preview.apk](https://drive.google.com/file/d/1FmhmM5Tn2dM9TZhxHFEjekmV--FOLR7F/view?usp=sharing)
+
 ## Pengujian
 
 ```sh
@@ -141,4 +154,5 @@ PYTHONPATH=backend python3 -m unittest discover -s backend/tests -v
 cd frontend
 npm run typecheck
 npm test -- --runInBand
+npx expo-doctor
 ```
