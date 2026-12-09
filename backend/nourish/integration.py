@@ -83,10 +83,11 @@ def walking_trail(raw):
 
 
 class IntegrationApplication:
-    def __init__(self, key, fit, eat):
+    def __init__(self, key, fit, eat, fit_partner=None):
         self.key = key.encode()
         self.fit = fit
         self.eat = eat
+        self.fit_partner = fit_partner
 
     def fit_request(self, path, *, expected=200, **options):
         if not self.fit:
@@ -96,6 +97,18 @@ class IntegrationApplication:
             if status in (400, 409) and path == '/auth/register':
                 raise invalid('email', 'Email sudah terdaftar. Silakan masuk.')
             raise partner_error(status, forwards_identity=True)
+        return reply
+
+    def fit_partner_request(self, path, *, expected=(200,), forwards_missing=False, **options):
+        client = self.fit_partner or self.fit
+        if not client:
+            raise pending()
+        status, reply = client.request(path, **options)
+        if status not in expected:
+            if status == 422:
+                message = reply.get('message') if isinstance(reply, dict) else None
+                raise invalid('body', message or 'Permintaan ke AmbatuFit tidak valid.')
+            raise partner_error(status, forwards_missing=forwards_missing)
         return reply
 
     def identity(self, path, *, token=None, body=None, method='GET'):
@@ -192,15 +205,18 @@ class IntegrationApplication:
         safety_level = plan.get('safety_level', 'none')
         if safety_level not in ('review_recommended', 'urgent'):
             return None
-        profs_reply = self.fit_request('/professionals')
+        profs_reply = self.fit_partner_request('/partner/professionals', query={'specialty': 'dietitian'})
         try:
+            raw_items = profs_reply if isinstance(profs_reply, list) else (
+                obj(profs_reply).get('items') if 'items' in obj(profs_reply) else obj(profs_reply).get('data')
+            )
             profs = []
-            for item in array(obj(profs_reply).get('items'), 'items', 0, 100):
+            for item in array(raw_items, 'items', 0, 100):
                 prof = obj(item)
                 if prof.get('is_active', True):
                     profs.append({
                         'id': identifier(prof.get('id')),
-                        'name': text(prof.get('display_name'), 'display_name', maximum=128),
+                        'name': text(prof.get('display_name') or prof.get('name'), 'display_name', maximum=128),
                         'specialty': text(prof.get('specialty'), 'specialty', maximum=64),
                         'description': text(prof.get('description'), 'description', maximum=500, optional=True) or '',
                     })
@@ -216,6 +232,36 @@ class IntegrationApplication:
             }
         except ApiError:
             raise invalid_response() from None
+
+    def professional_slots(self, professional_id, query=None):
+        reply = self.fit_partner_request(
+            f'/partner/professionals/{professional_id}/slots',
+            query=query or None,
+            forwards_missing=True,
+        )
+        if not isinstance(reply, (dict, list)):
+            raise invalid_response()
+        return reply
+
+    def list_bookings(self, query=None):
+        reply = self.fit_partner_request('/partner/bookings', query=query or None)
+        if not isinstance(reply, (dict, list)):
+            raise invalid_response()
+        return reply
+
+    def create_booking(self, body):
+        payload = obj(body)
+        if not payload:
+            raise invalid('body', 'Isi data booking konsultasi.')
+        reply = self.fit_partner_request(
+            '/partner/bookings',
+            expected=(200, 201),
+            method='POST',
+            body=payload,
+        )
+        if not isinstance(reply, dict):
+            raise invalid_response()
+        return reply
 
     def monitoring_entry(self, token, body):
         note = text(body.get('wellbeing_note'), 'wellbeing_note', maximum=2000)
@@ -330,6 +376,23 @@ class IntegrationApplication:
             return self.regional_foods(text(value.strip(), 'q', maximum=120, optional=True) or '')
         if method == 'GET' and path.startswith('/regional-foods/'):
             return self.regional_foods(food_id=identifier(path.removeprefix('/regional-foods/')))
+        if method == 'GET' and path.startswith('/professionals/') and path.endswith('/slots'):
+            prof_id = identifier(path.removeprefix('/professionals/').removesuffix('/slots'))
+            try:
+                params = {key: values[-1] for key, values in
+                          parse_qs(environ.get('QUERY_STRING', ''), max_num_fields=8).items()}
+            except ValueError:
+                raise invalid('query') from None
+            return self.professional_slots(prof_id, params)
+        if method == 'GET' and path == '/bookings':
+            try:
+                params = {key: values[-1] for key, values in
+                          parse_qs(environ.get('QUERY_STRING', ''), max_num_fields=8).items()}
+            except ValueError:
+                raise invalid('query') from None
+            return self.list_bookings(params)
+        if method == 'POST' and path == '/bookings':
+            return self.create_booking(Application.parse_body(environ))
         raise missing()
 
     def __call__(self, environ, start_response):
@@ -359,9 +422,12 @@ def create_app():
     if not key:
         raise ValueError('NOURISH_INTEGRATION_API_KEY wajib diisi.')
     fit_url = os.getenv('AMBATUFIT_BASE_URL')
+    fit_key = os.getenv('AMBATUFIT_API_KEY')
     eat_url = os.getenv('AMBATUEAT_BASE_URL')
     eat_key = os.getenv('AMBATUEAT_API_KEY')
     return IntegrationApplication(
-        key, JsonPartnerHttp(fit_url) if fit_url else None,
+        key,
+        JsonPartnerHttp(fit_url) if fit_url else None,
         JsonPartnerHttp(eat_url, {'X-API-Key': eat_key}) if eat_url and eat_key else None,
+        JsonPartnerHttp(fit_url, {'X-API-Key': fit_key}) if fit_url and fit_key else None,
     )

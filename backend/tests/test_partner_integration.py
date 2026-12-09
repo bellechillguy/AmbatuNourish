@@ -323,15 +323,40 @@ class IntegrationTests(unittest.TestCase):
         plan['safety_level'] = 'review_recommended'
         plan['safety_notes'] = ['Perlu evaluasi pola makan bersama ahli gizi.']
         self.fit.responses['/plans'] = (200, {'items': [plan], 'total': 1})
-        self.fit.responses['/professionals'] = (200, {'items': [
-            {'id': 'prof-1', 'display_name': 'dr. Ayu', 'specialty': 'dietitian', 'description': 'Gizi klinik', 'is_active': True},
-            {'id': 'prof-2', 'display_name': 'Nonaktif', 'specialty': 'doctor', 'description': '', 'is_active': False},
-        ], 'total': 2})
+        fit_partner = StubProvider({
+            '/partner/professionals': (200, {'items': [
+                {'id': 'prof-1', 'display_name': 'dr. Ayu', 'specialty': 'dietitian', 'description': 'Gizi klinik', 'is_active': True},
+                {'id': 'prof-2', 'display_name': 'Nonaktif', 'specialty': 'doctor', 'description': '', 'is_active': False},
+            ], 'total': 2}),
+            '/partner/professionals/prof-1/slots': (200, {'items': [{'id': 'slot-1', 'start_at': '2026-12-10T09:00:00Z'}]}),
+            '/partner/professionals/missing/slots': (404, {}),
+            '/partner/bookings': (200, {'items': [{'id': 'book-1', 'status': 'confirmed'}]}),
+        })
+        self.bridge.fit_partner = fit_partner
         status, offer = call(self.app, '/api/v1/nutrition-plan/booking-offer', token='fit.token')
         self.assertEqual(status, 200)
         self.assertTrue(offer['recommended'])
         self.assertEqual(offer['safetyLevel'], 'review_recommended')
         self.assertEqual([p['id'] for p in offer['professionals']], ['prof-1'])
+        self.assertEqual(fit_partner.calls[0], ('/partner/professionals', {'query': {'specialty': 'dietitian'}}))
+
+        status, slots = call(self.app, '/api/v1/nutrition-plan/professionals/prof-1/slots?date=2026-12-10', token='fit.token')
+        self.assertEqual(status, 200)
+        self.assertEqual(slots['items'][0]['id'], 'slot-1')
+        self.assertEqual(fit_partner.calls[-1], ('/partner/professionals/prof-1/slots', {'query': {'date': '2026-12-10'}}))
+        self.assertEqual(call(self.app, '/api/v1/nutrition-plan/professionals/missing/slots', token='fit.token')[0], 404)
+
+        status, bookings = call(self.app, '/api/v1/nutrition-plan/bookings?status=confirmed', token='fit.token')
+        self.assertEqual(status, 200)
+        self.assertEqual(bookings['items'][0]['id'], 'book-1')
+        self.assertEqual(fit_partner.calls[-1], ('/partner/bookings', {'query': {'status': 'confirmed'}}))
+
+        fit_partner.responses['/partner/bookings'] = (201, {'id': 'book-2', 'status': 'pending'})
+        status, created = call(self.app, '/api/v1/nutrition-plan/bookings', method='POST',
+                               body={'professional_id': 'prof-1', 'slot_id': 'slot-1'}, token='fit.token')
+        self.assertEqual(status, 201)
+        self.assertEqual(created['id'], 'book-2')
+        self.assertEqual(call(self.app, '/api/v1/nutrition-plan/bookings', method='POST', body={}, token='fit.token')[0], 422)
 
     def test_restaurant_search_and_location_suggestions_from_walking_trails(self):
         trails = [{

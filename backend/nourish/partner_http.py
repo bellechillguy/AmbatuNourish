@@ -102,9 +102,9 @@ class IntegrationClient:
         if status == 200:
             return data
         code = data.get('code') if isinstance(data, dict) else None
-        if identity and status == 422 and code == 'VALIDATION':
+        if status == 422 and code == 'VALIDATION':
             field = data.get('field')
-            if field in ('email', 'password', 'name', 'currentPassword', 'newPassword'):
+            if field == 'body' or (identity and field in ('email', 'password', 'name', 'currentPassword', 'newPassword')):
                 raise invalid(field, data.get('message', 'Periksa isian Anda.'))
         if identity and status == 503 and code == 'ACCOUNT_CREATED_LOGIN_REQUIRED':
             raise ApiError(status, code, 'Akun telah dibuat. Silakan masuk dengan email dan kata sandi Anda.')

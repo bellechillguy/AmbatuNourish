@@ -10,6 +10,7 @@ services:
     environment:
       NOURISH_INTEGRATION_API_KEY: ${NOURISH_INTEGRATION_API_KEY:?Isi key internal di host integrasi}
       AMBATUFIT_BASE_URL: ${AMBATUFIT_BASE_URL:-https://ambatufit.stei.fun/api/v1}
+      AMBATUFIT_API_KEY: ${AMBATUFIT_API_KEY:-}
       AMBATUEAT_BASE_URL: ${AMBATUEAT_BASE_URL:-https://pawpaw.stei.fun/api/v1}
       AMBATUEAT_API_KEY: ${AMBATUEAT_API_KEY:-}
     healthcheck:

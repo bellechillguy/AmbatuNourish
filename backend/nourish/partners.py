@@ -141,6 +141,21 @@ class Ambatufit:
             cache['booking_offer'] = self.integration.request('/booking-offer', token=token, identity=True)
         return cache['booking_offer']
 
+    def professional_slots(self, professional_id, query=None):
+        if not self.integration:
+            raise pending()
+        return self.integration.request(f'/professionals/{professional_id}/slots', query=query or None, detail=True)
+
+    def list_bookings(self, query=None):
+        if not self.integration:
+            raise pending()
+        return self.integration.request('/bookings', query=query or None)
+
+    def create_booking(self, body):
+        if not self.integration:
+            raise pending()
+        return self.integration.request('/bookings', method='POST', body=body)
+
 
 def _haversine_m(lat1, lon1, lat2, lon2):
     radius = 6_371_000.0
