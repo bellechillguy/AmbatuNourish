@@ -304,6 +304,12 @@ OPERATIONS = {
                                  'payload': {'id': 'plan-1', 'date': '2026-12-06', 'slot': 'SARAPAN', 'title': 'Sarapan Oat', 'items': []}}]},
         description='Memproses 1–50 mutasi secara idempoten. Gunakan opId sama saat mengirim ulang operasi identik.'),
     ('GET', '/partner/products/barcode/{barcode}'): operation('Cari produk katalog bersama', ref('Product'), errors=CATALOG_ERRORS),
+    ('POST', '/partner/products/generic-estimate'): operation('Perkiraan gizi generik dari nama hidangan untuk mitra',
+        ref('Product'),
+        body=fields({'query': STRING, 'presetId': ID_SCHEMA}),
+        example={'query': 'Mi Instan'},
+        errors=(404, 422, *PARTNER_ERRORS),
+        description='Memperkirakan energi, protein, karbohidrat, lemak, dan basis (per 100 g / 100 ml) tanpa barcode. Mengembalikan 404 jika nama makanan tidak dikenali.'),
     ('POST', '/partner/assessment/product'): operation('Nilai produk untuk mitra', ref('ProductAssessment'), body=fields({
         'barcode': BARCODE, 'portion': ref('Portion'),
         'preferences': many(fields({'id': enum('sugar', 'sodium', 'ingredients'), 'value': SCHEMAS['Preference']['properties']['value'],

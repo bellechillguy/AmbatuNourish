@@ -170,7 +170,7 @@ class Catalog:
     def generic_presets():
         return list_presets()
 
-    def estimate_generic(self, owner, *, query='', preset_id=None, barcode=None, product_id=None):
+    def estimate_generic(self, owner, *, query='', preset_id=None, barcode=None, product_id=None, persist=True):
         base = None
         if product_id:
             try:
@@ -247,9 +247,10 @@ class Catalog:
         if base and base.get('brand'):
             record['brand'] = base['brand']
 
-        with self.db.connection(write=True) as conn:
-            conn.execute('INSERT INTO generic_products (id, owner, created_at, body) VALUES (?, ?, ?, ?)',
-                         (record['id'], owner, record['createdAt'], encode(record)))
+        if persist and owner is not None:
+            with self.db.connection(write=True) as conn:
+                conn.execute('INSERT INTO generic_products (id, owner, created_at, body) VALUES (?, ?, ?, ?)',
+                             (record['id'], owner, record['createdAt'], encode(record)))
         return record
 
     def delete_manual(self, owner, product_id):

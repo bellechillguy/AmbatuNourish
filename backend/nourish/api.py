@@ -110,6 +110,7 @@ class Application:
             ('GET', '/sync', 'user', lambda req: self.sync.pull(req.owner)),
             ('POST', '/sync', 'user', lambda req: self.sync.push(req.owner, req.body)),
             ('GET', f'/partner/v1/products/barcode/{ID}', 'partner', lambda req, id: catalog.lookup(id)),
+            ('POST', '/partner/v1/products/generic-estimate', 'partner', self.partner_generic_estimate),
             ('POST', '/partner/v1/assessment/product', 'partner', self.partner_assessment),
         ]
         self.openapi = build_openapi(self.routes, ID)
@@ -229,6 +230,11 @@ class Application:
     def suggest_locations(self, req):
         query = text(req.query.get('q', '').strip(), 'q', maximum=160, optional=True)
         return self.restaurants.suggest(req.owner, query) if query else []
+
+    def partner_generic_estimate(self, req):
+        query = text(req.body.get('query', '').strip(), 'query', maximum=120, optional=True) or ''
+        preset_id = identifier(req.body['presetId'], 'presetId') if req.body.get('presetId') is not None else None
+        return self.catalog.estimate_generic(None, query=query, preset_id=preset_id, persist=False)
 
     def partner_assessment(self, req):
         product = self.catalog.lookup(req.body.get('barcode'))

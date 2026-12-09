@@ -451,3 +451,35 @@ class IntegrationTests(unittest.TestCase):
         self.fit.responses['/auth/logout'] = (200, {'revoked': True})
         self.assertEqual(call(app, '/api/v1/auth/ambatufit/link', method='DELETE', token=token), (200, {'linked': False}))
         self.assertEqual(call(app, '/api/v1/nutrition-plan', token=token), (200, None))
+
+    def test_partner_generic_estimate(self):
+        self.app.partner_key = 'partner-secret-key'
+        self.assertEqual(call(self.app, '/api/v1/partner/products/generic-estimate', method='POST',
+                              body={'query': 'Mi Instan'})[0], 401)
+
+        def call_partner(body):
+            payload = json.dumps(body).encode()
+            env = {}
+            setup_testing_defaults(env)
+            env.update(REQUEST_METHOD='POST', PATH_INFO='/api/v1/partner/products/generic-estimate',
+                       QUERY_STRING='', CONTENT_LENGTH=str(len(payload)), CONTENT_TYPE='application/json',
+                       HTTP_X_API_KEY='partner-secret-key')
+            env['wsgi.input'] = io.BytesIO(payload)
+            statuses = []
+            resp = b''.join(self.app(env, lambda s, _: statuses.append(int(s.split()[0]))))
+            return statuses[0], json.loads(resp) if resp else None
+
+        status, product = call_partner({'query': 'Mi Instan'})
+        self.assertEqual(status, 200)
+        self.assertEqual(product['basis'], 'MASS')
+        self.assertEqual(product['source'], 'GENERIC_ESTIMATE')
+        self.assertIn('energy', product['nutrientsPer100'])
+        self.assertIn('protein', product['nutrientsPer100'])
+        self.assertIn('carbohydrate', product['nutrientsPer100'])
+        self.assertIn('fat', product['nutrientsPer100'])
+        with self.db.connection() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM generic_products').fetchone()[0], 0)
+
+        status, not_found = call_partner({'query': 'Makanan Fiktif Xylophone'})
+        self.assertEqual(status, 404)
+        self.assertEqual(not_found['code'], 'NOT_FOUND')
