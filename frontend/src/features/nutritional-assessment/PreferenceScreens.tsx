@@ -395,9 +395,9 @@ export function NutritionPlanScreen() {
   return (
     <Screen gap={14}>
       <TopAppBar onLeading={() => nav.goBack()} title="Nutrition Plan" />
-      {plan.loading || fitLink.loading ? (
+      {plan.loading || (!p && fitLink.loading) ? (
         <Skeleton width="100%" height={240} />
-      ) : unlinked ? (
+      ) : !p && unlinked ? (
         <View style={{ gap: spacing.m }}>
           <InfoNote icon="info">
             Akun AmbatuFit belum dihubungkan. Hubungkan akun AmbatuFit Anda jika ingin menarik target kalori dan makro harian.

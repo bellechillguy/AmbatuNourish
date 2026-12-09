@@ -90,11 +90,12 @@ class Ambatufit:
 
     def nutrition_plan(self, owner):
         session = _session.get()
-        if not self.integration or not session or session[0] != owner or not session[1]:
+        if not self.integration or not session or session[0] != owner:
             return None
         _, token, cache = session
         if 'plan' not in cache:
-            result = self.integration.request('/nutrition-plan', token=token, identity=True)
+            result = (self.integration.request('/nutrition-plan', token=token, identity=True) if token
+                      else self.integration.request('/partner-nutrition-plan'))
             cache['plan'] = PlanData(result['display'], (), result['dailyTargets']) if result else None
         return cache['plan']
 
@@ -134,11 +135,12 @@ class Ambatufit:
 
     def booking_offer(self, owner):
         session = _session.get()
-        if not self.integration or not session or session[0] != owner or not session[1]:
+        if not self.integration or not session or session[0] != owner:
             return None
         _, token, cache = session
         if 'booking_offer' not in cache:
-            cache['booking_offer'] = self.integration.request('/booking-offer', token=token, identity=True)
+            cache['booking_offer'] = (self.integration.request('/booking-offer', token=token, identity=True) if token
+                                      else self.integration.request('/partner-booking-offer'))
         return cache['booking_offer']
 
     def professional_slots(self, professional_id, query=None):

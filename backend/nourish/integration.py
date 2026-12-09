@@ -166,14 +166,8 @@ class IntegrationApplication:
         except ApiError:
             raise invalid_response() from None
 
-    def nutrition_plan(self, token):
-        plan = self._active_plan(token)
-        if not plan:
-            return None
+    def _format_nutrition_plan(self, plan_id, version, updated_at, targets):
         try:
-            targets = obj(plan.get('nutrition')).get('targets')
-            if targets is None:
-                return None
             targets = obj(targets)
             mapping = (
                 ('daily_calories_kcal', 'energy', 'Energi harian', 'kkal', 1000, 5000),
@@ -187,14 +181,68 @@ class IntegrationApplication:
                 daily[key] = {'value': value, 'source': 'NUTRITION_PLAN'}
                 display_targets.append({'key': key, 'label': label, 'valueLabel': f'{value} {unit}'})
             display = {
-                'sourceName': 'Ambatufit', 'planId': identifier(plan.get('id')),
-                'version': integer(plan.get('version'), 'version', minimum=1),
+                'sourceName': 'Ambatufit', 'planId': identifier(plan_id),
+                'version': integer(version, 'version', minimum=1),
                 'receivedAt': iso(), 'checkedAt': iso(),
-                'updatedAt': timestamp(plan.get('updated_at'), 'updated_at'),
+                'updatedAt': timestamp(updated_at, 'updated_at'),
                 'targets': display_targets,
             }
             # Daily macro targets do not define sugar/sodium limits per portion.
             return {'display': display, 'dailyTargets': daily}
+        except ApiError:
+            raise invalid_response() from None
+
+    def nutrition_plan(self, token):
+        plan = self._active_plan(token)
+        if not plan:
+            return None
+        try:
+            targets = obj(plan.get('nutrition')).get('targets')
+        except ApiError:
+            raise invalid_response() from None
+        if targets is None:
+            return None
+        return self._format_nutrition_plan(plan.get('id'), plan.get('version'), plan.get('updated_at'), targets)
+
+    def partner_nutrition_plan(self):
+        if not self.fit_partner:
+            return None
+        reply = self.fit_partner_request('/partner/nutrition-plan')
+        try:
+            plan = obj(reply)
+        except ApiError:
+            raise invalid_response() from None
+        if plan.get('status') != 'active':
+            return None
+        targets = plan.get('targets')
+        if targets is None:
+            return None
+        return self._format_nutrition_plan(
+            plan.get('plan_id') or plan.get('id'), plan.get('version'), plan.get('updated_at'), targets,
+        )
+
+    def _format_booking_offer(self, plan_id, safety_level, safety_notes, raw_items):
+        try:
+            profs = []
+            for item in array(raw_items, 'items', 0, 100):
+                prof = obj(item)
+                if prof.get('is_active', True):
+                    profs.append({
+                        'id': identifier(prof.get('id')),
+                        'name': text(prof.get('display_name') or prof.get('name'), 'display_name', maximum=128),
+                        'specialty': text(prof.get('specialty'), 'specialty', maximum=64),
+                        'description': text(prof.get('description'), 'description', maximum=500, optional=True) or '',
+                    })
+            notes = [text(note, 'safety_notes', maximum=500)
+                     for note in array(safety_notes, 'safety_notes', 0, 20)]
+            return {
+                'recommended': True,
+                'sourceName': 'Ambatufit',
+                'planId': identifier(plan_id),
+                'safetyLevel': safety_level,
+                'safetyNotes': notes,
+                'professionals': profs,
+            }
         except ApiError:
             raise invalid_response() from None
 
@@ -210,28 +258,35 @@ class IntegrationApplication:
             raw_items = profs_reply if isinstance(profs_reply, list) else (
                 obj(profs_reply).get('items') if 'items' in obj(profs_reply) else obj(profs_reply).get('data')
             )
-            profs = []
-            for item in array(raw_items, 'items', 0, 100):
-                prof = obj(item)
-                if prof.get('is_active', True):
-                    profs.append({
-                        'id': identifier(prof.get('id')),
-                        'name': text(prof.get('display_name') or prof.get('name'), 'display_name', maximum=128),
-                        'specialty': text(prof.get('specialty'), 'specialty', maximum=64),
-                        'description': text(prof.get('description'), 'description', maximum=500, optional=True) or '',
-                    })
-            notes = [text(note, 'safety_notes', maximum=500)
-                     for note in array(plan.get('safety_notes', []), 'safety_notes', 0, 20)]
-            return {
-                'recommended': True,
-                'sourceName': 'Ambatufit',
-                'planId': identifier(plan.get('id')),
-                'safetyLevel': safety_level,
-                'safetyNotes': notes,
-                'professionals': profs,
-            }
         except ApiError:
             raise invalid_response() from None
+        return self._format_booking_offer(plan.get('id'), safety_level, plan.get('safety_notes', []), raw_items)
+
+    def partner_booking_offer(self):
+        if not self.fit_partner:
+            return None
+        reply = self.fit_partner_request('/partner/nutrition-plan')
+        try:
+            plan = obj(reply)
+        except ApiError:
+            raise invalid_response() from None
+        if plan.get('status') != 'active':
+            return None
+        safety_level = plan.get('safety_level', 'none')
+        if safety_level not in ('review_recommended', 'urgent'):
+            return None
+        raw_items = plan.get('recommended_professionals')
+        if raw_items is None:
+            profs_reply = self.fit_partner_request('/partner/professionals', query={'specialty': 'dietitian'})
+            try:
+                raw_items = profs_reply if isinstance(profs_reply, list) else (
+                    obj(profs_reply).get('items') if 'items' in obj(profs_reply) else obj(profs_reply).get('data')
+                )
+            except ApiError:
+                raise invalid_response() from None
+        return self._format_booking_offer(
+            plan.get('plan_id') or plan.get('id'), safety_level, plan.get('safety_notes', []), raw_items,
+        )
 
     def professional_slots(self, professional_id, query=None):
         reply = self.fit_partner_request(
@@ -331,6 +386,10 @@ class IntegrationApplication:
             return self.identity('/auth/login', method='POST', body=credentials(Application.parse_body(environ)))
         if method == 'POST' and path == '/identity/register':
             return self.register(Application.parse_body(environ))
+        if method == 'GET' and path == '/partner-nutrition-plan':
+            return self.partner_nutrition_plan()
+        if method == 'GET' and path == '/partner-booking-offer':
+            return self.partner_booking_offer()
         if path in ('/identity/me', '/identity/change-password', '/identity/logout',
                     '/nutrition-plan', '/booking-offer', '/monitoring/entries'):
             scheme, _, token = environ.get('HTTP_AUTHORIZATION', '').partition(' ')

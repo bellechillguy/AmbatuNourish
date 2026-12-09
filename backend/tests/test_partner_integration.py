@@ -483,3 +483,49 @@ class IntegrationTests(unittest.TestCase):
         status, not_found = call_partner({'query': 'Makanan Fiktif Xylophone'})
         self.assertEqual(status, 404)
         self.assertEqual(not_found['code'], 'NOT_FOUND')
+
+    def test_partner_nutrition_plan_without_user_login(self):
+        client = IntegrationClient('http://127.0.0.1:8090', 'service-only-key')
+        client.http.request = lambda path, query=None, **opts: call(
+            self.bridge, path + ('?' + urlencode(query) if query else ''),
+            key=client.http.headers['X-Integration-Key'], **opts,
+        )
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        db = Database(Path(temp.name) / 'partner_plan.sqlite3')
+        app = Application(db, LocalIdentity(db), Catalog(db, None, None),
+                          Ambatufit(client), Ambatueat(client), integration=client)
+        self.fit.responses['/auth/register'] = (500, {})
+        _, session = call(app, '/api/v1/auth/register', method='POST',
+                          body={'name': 'Budi', 'email': 'budi.local@example.test', 'password': 'Password1'})
+        token = session['token']
+        self.bridge.fit_partner = StubProvider({
+            '/partner/nutrition-plan': (200, {
+                'plan_id': 'plan-800e94ffd9eb',
+                'user_ref': 'u-demo-001',
+                'version': 1,
+                'status': 'active',
+                'safety_level': 'review_recommended',
+                'safety_notes': ['Perlu konsultasi ahli gizi.'],
+                'targets': {'daily_calories_kcal': 2000, 'protein_g': 65, 'carbs_g': 260, 'fat_g': 60},
+                'recommended_professionals': [{
+                    'id': 'pro-diet-001',
+                    'display_name': 'Siti Aminah, S.Gz, RD',
+                    'specialty': 'dietitian',
+                    'description': 'Ahli gizi kebugaran.',
+                    'is_active': True,
+                }],
+                'updated_at': '2026-12-09T15:03:25.069705Z',
+            }),
+        })
+        status, plan = call(app, '/api/v1/nutrition-plan', token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(plan['planId'], 'plan-800e94ffd9eb')
+        status, targets = call(app, '/api/v1/consumption/daily-targets', token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(targets['energy'], {'value': 2000, 'source': 'NUTRITION_PLAN'})
+        status, offer = call(app, '/api/v1/nutrition-plan/booking-offer', token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(offer['recommended'])
+        self.assertEqual(offer['professionals'][0]['id'], 'pro-diet-001')
+
