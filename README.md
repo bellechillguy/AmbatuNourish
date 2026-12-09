@@ -55,10 +55,10 @@ Scan QR Metro lewat Expo Go (Android) atau Kamera (iPhone). Mulai ulang Metro se
 
 AmbatuNourish terhubung ke dua layanan mitra melalui service `integration`:
 
-- AmbatuFit (`https://ambatufit.stei.fun/api/v1`): ditautkan secara opsional di menu **Profil → Akun AmbatuFit** untuk menarik target kalori/makro dari plan aktif, penawaran konsultasi, dan menyinkronkan catatan konsumsi ke `/monitoring/entries`.
-- AmbatuEat (`https://pawpaw.stei.fun/api/v1`): daftar dan detail makanan daerah, jalur kuliner beserta koordinat titik singgah, serta pencarian lokasi terdekat.
+- **AmbatuFit** (`https://ambatufit.stei.fun/api/v1`): menarik Nutrition Plan aktif (target kalori/makro harian), rekomendasi konsultasi ahli gizi, slot jadwal, dan booking konsultasi menggunakan `AMBATUFIT_API_KEY` (`X-API-Key`) tanpa mewajibkan login user. Penautan akun di menu **Profil → Akun AmbatuFit** bersifat opsional untuk memakai plan pribadi dan menyinkronkan catatan konsumsi ke `/monitoring/entries`.
+- **AmbatuEat** (`https://pawpaw.stei.fun/api/v1`): daftar dan detail makanan daerah, jalur kuliner beserta koordinat titik singgah, serta pencarian lokasi terdekat.
 
-API key AmbatuEat dan secret internal hanya disimpan di server, tidak pernah dikirim ke bundle mobile. Rute yang belum memiliki kontrak di sisi mitra, seperti lupa kata sandi tanpa login (`POST /auth/reset-password`), mengembalikan `503 CONTRACT_PENDING`.
+API key mitra (AmbatuFit dan AmbatuEat) serta secret internal hanya disimpan di server dan tidak pernah dikirim ke bundle mobile. Rute yang belum memiliki kontrak di sisi mitra, seperti lupa kata sandi tanpa login (`POST /auth/reset-password`), mengembalikan `503 CONTRACT_PENDING`.
 
 Untuk membaca katalog Open Food Facts atau menilai produk dari layanan lain ke AmbatuNourish (`/api/v1/partner`), isi `NOURISH_PARTNER_API_KEY` di `.env` server.
 
@@ -69,6 +69,7 @@ Isi variabel berikut di `.env`:
 ```dotenv
 NOURISH_INTEGRATION_API_KEY=<secret-acak>
 AMBATUFIT_BASE_URL=https://ambatufit.stei.fun/api/v1
+AMBATUFIT_API_KEY=<api-key-ambatufit>
 AMBATUEAT_BASE_URL=https://pawpaw.stei.fun/api/v1
 AMBATUEAT_API_KEY=<api-key-ambatueat>
 ```
@@ -95,18 +96,18 @@ Untuk mengarahkan aplikasi Expo ke server STB, isi `frontend/.env` dengan `EXPO_
 
 ### Setup server baru
 
-Clone branch `backend`, siapkan `.env` (`NOURISH_BIND_ADDRESS=[::1]`, `NOURISH_GATEWAY_PORT=80`, `OFF_USER_AGENT`, dan variabel integrasi), lalu jalankan Compose:
+Clone branch `main`, siapkan `.env` (`NOURISH_BIND_ADDRESS=[::1]`, `NOURISH_GATEWAY_PORT=80`, `OFF_USER_AGENT`, dan variabel integrasi), lalu jalankan Compose:
 
 ```sh
 mkdir -p /www/apps
 cd /www/apps
-git clone --branch backend --single-branch https://github.com/bellechillguy/AmbatuNourish.git ambatunourish
+git clone --branch main --single-branch https://github.com/bellechillguy/AmbatuNourish.git ambatunourish
 cd ambatunourish
 umask 077 && cp .env.example .env
 docker compose up -d --build --wait
 ```
 
-Di Cloudflare Tunnel, buat aturan **Published application** untuk hostname `stb.stei.fun` dengan service `http://localhost:80` dan path `^/(api(/.*)?|health|docs/?|openapi[.]json)$`, di atas rule aaPanel (port `1122`). [Routing Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/concepts/routing/). Di STB yang sudah berjalan, `ambatunourish-deploy.timer` mengecek pembaruan branch `backend` setiap dua menit (log ada di `journalctl -u ambatunourish-deploy.service -f`).
+Di Cloudflare Tunnel, buat aturan **Published application** untuk hostname `stb.stei.fun` dengan service `http://localhost:80` dan path `^/(api(/.*)?|health|docs/?|openapi[.]json)$`, di atas rule aaPanel (port `1122`). Lihat [routing Cloudflare Tunnel](https://developers.cloudflare.com/tunnel/concepts/routing/). Di STB yang sudah berjalan, `ambatunourish-deploy.timer` mengecek pembaruan branch `main` setiap dua menit (log ada di `journalctl -u ambatunourish-deploy.service -f`).
 
 ```sh
 docker compose up -d --build --wait core gateway
@@ -115,7 +116,7 @@ curl -gfsS 'http://[::1]/health'
 curl -fsS https://stb.stei.fun/health
 ```
 
-Untuk host tanpa timer, jalankan `git pull --ff-only origin backend` dari folder repo lalu ulangi perintah Compose.
+Untuk host tanpa timer, jalankan `git pull --ff-only origin main` dari folder repo lalu ulangi perintah Compose.
 
 | Hasil deployment | URL |
 | --- | --- |
@@ -123,7 +124,7 @@ Untuk host tanpa timer, jalankan `git pull --ff-only origin backend` dari folder
 | Swagger UI | `https://stb.stei.fun/docs` |
 | Spesifikasi OpenAPI | `https://stb.stei.fun/openapi.json` |
 | Health check | `https://stb.stei.fun/health` |
-| Repo dan dokumentasi | [AmbatuNourish](https://github.com/bellechillguy/AmbatuNourish/blob/main/backend/API.md) |
+| Repo dan dokumentasi | [AmbatuNourish](https://github.com/bellechillguy/AmbatuNourish) |
 
 Untuk membuka API publik dari Expo, gunakan `EXPO_PUBLIC_API_URL=https://stb.stei.fun/api/v1` di `frontend/.env` dan mulai ulang Metro. `/api` lama tetap bisa dipakai klien yang sudah terpasang. Login dengan akun AmbatuFit memerlukan konfigurasi pada bagian [Integrasi layanan mitra](#integrasi-layanan-mitra). Pengujian akun lokal memakai override development dan volume sendiri.
 
