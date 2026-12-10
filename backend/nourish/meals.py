@@ -33,7 +33,7 @@ class Meals:
         return {**value, 'totals': totals, 'completeness': assessment['completeness'], 'outcome': assessment['outcome']}
 
     def list_favorites(self, owner, page):
-        plan = self.assessment.plan(owner)
+        plan = self.assessment.optional_plan(owner)
         with self.db.connection(read_transaction=True) as conn:
             prefs = self.assessment.preferences(owner, conn)
             rows = conn.execute('SELECT body FROM favorites WHERE owner = ? ORDER BY updated_at DESC, id LIMIT 50 OFFSET ?',
@@ -41,7 +41,7 @@ class Meals:
             return [self.favorite_result(conn, owner, json.loads(row['body']), prefs, plan) for row in rows]
 
     def get_favorite(self, owner, favorite_id):
-        plan = self.assessment.plan(owner)
+        plan = self.assessment.optional_plan(owner)
         with self.db.connection(read_transaction=True) as conn:
             return self.favorite_result(conn, owner, self.favored(conn, owner, favorite_id),
                                         self.assessment.preferences(owner, conn), plan)
@@ -51,7 +51,7 @@ class Meals:
         if data.get('slotHint') is not None:
             value['slotHint'] = choice(data['slotHint'], 'slotHint', SLOTS)
         value.update(optional_fields(note=text(data.get('note'), 'note', maximum=1000, optional=True)))
-        plan = self.assessment.plan(owner)
+        plan = self.assessment.optional_plan(owner)
         with self.db.connection(write=True) as conn:
             old = self.favored(conn, owner, favorite_id) if favorite_id else None
             result = self.favorite_result(conn, owner, value, self.assessment.preferences(owner, conn), plan,

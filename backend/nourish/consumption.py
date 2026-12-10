@@ -110,8 +110,13 @@ class Consumption:
         sql += ' ORDER BY consumed_at DESC, id'
         return [json.loads(row['body']) for row in conn.execute(sql, params)]
 
-    def targets(self, owner):
-        plan = self.partner.nutrition_plan(owner)
+    def targets(self, owner, *, optional=False):
+        try:
+            plan = self.partner.nutrition_plan(owner)
+        except ApiError as error:
+            if not optional or error.status not in (429, 502, 503, 504):
+                raise
+            plan = None
         return plan.daily_targets if plan else {}
 
     def summary(self, owner, day, timezone):
@@ -136,5 +141,5 @@ class Consumption:
         return {
             'date': day.isoformat(), 'recordCount': len(records), 'totals': totals, 'missingCount': missing_count,
             'incompleteCount': sum(any(record['snapshot'][key] is None for key in SUMMARY_METRICS) for record in records),
-            'targets': self.targets(owner),
+            'targets': self.targets(owner, optional=True),
         }

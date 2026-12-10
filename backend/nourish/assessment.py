@@ -118,6 +118,15 @@ class AssessmentService:
     def plan(self, owner):
         return self.partner.nutrition_plan(owner)
 
+    def optional_plan(self, owner):
+        """Nutrition Plan untuk fitur inti. Mitra yang mati dianggap belum punya plan."""
+        try:
+            return self.plan(owner)
+        except ApiError as error:
+            if error.status in (429, 502, 503, 504):
+                return None
+            raise
+
     @staticmethod
     def product_portion(product, requested):
         if not product.get('basisKnown', True):
@@ -127,7 +136,7 @@ class AssessmentService:
     def assess(self, owner, payload):
         product = self.catalog.get(owner, identifier(payload.get('productId'), 'productId'))
         serving = self.product_portion(product, payload.get('portion'))
-        prefs, plan = self.preferences(owner), self.plan(owner)
+        prefs, plan = self.preferences(owner), self.optional_plan(owner)
         result = self.assess_product(product, serving, prefs, plan)
         audit = {**result, 'productId': product['id'], 'preferences': prefs,
                  'nutritionPlan': plan.display if plan else None}
@@ -150,7 +159,7 @@ class AssessmentService:
         if len(set(ids)) != len(ids):
             raise invalid('productIds', 'Pilih produk yang berbeda.')
         products = [self.catalog.get(owner, product_id) for product_id in ids]
-        prefs, plan = self.preferences(owner), self.plan(owner)
+        prefs, plan = self.preferences(owner), self.optional_plan(owner)
         comparison_portion = payload.get('portion')
         return [self.column(product, comparison_portion, prefs, plan) for product in products]
 

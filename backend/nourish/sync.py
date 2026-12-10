@@ -13,7 +13,7 @@ class Sync:
 
     def pull(self, owner, start=None, end=None):
         self.consumption.flush_outbox(owner)
-        plan = self.meals.assessment.plan(owner)
+        plan = self.meals.assessment.optional_plan(owner)
         with self.db.connection(read_transaction=True) as conn:
             prefs = self.meals.assessment.preferences(owner, conn)
             consumed = self.consumption.consumed_plans(conn, owner)

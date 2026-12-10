@@ -196,7 +196,7 @@ class Application:
 
     def assess_meal(self, req):
         items = items_input(req.body.get('items'))
-        plan = self.assessment.plan(req.owner)
+        plan = self.assessment.optional_plan(req.owner)
         with self.db.connection(read_transaction=True) as conn:
             values, assessment = self.assessment.meal_assessment(
                 conn, req.owner, items, self.assessment.preferences(req.owner, conn), plan, strict=True)
