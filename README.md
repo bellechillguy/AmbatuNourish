@@ -118,15 +118,7 @@ curl -fsS https://stb.stei.fun/health
 
 Untuk host tanpa timer, jalankan `git pull --ff-only origin main` dari folder repo lalu ulangi perintah Compose.
 
-| Hasil deployment | URL |
-| --- | --- |
-| Base URL | `https://stb.stei.fun/api/v1` |
-| Swagger UI | `https://stb.stei.fun/docs` |
-| Spesifikasi OpenAPI | `https://stb.stei.fun/openapi.json` |
-| Health check | `https://stb.stei.fun/health` |
-| Repo dan dokumentasi | [AmbatuNourish](https://github.com/bellechillguy/AmbatuNourish) |
-
-Untuk membuka API publik dari Expo, gunakan `EXPO_PUBLIC_API_URL=https://stb.stei.fun/api/v1` di `frontend/.env` dan mulai ulang Metro. `/api` lama tetap bisa dipakai klien yang sudah terpasang. Login dengan akun AmbatuFit memerlukan konfigurasi pada bagian [Integrasi layanan mitra](#integrasi-layanan-mitra). Pengujian akun lokal memakai override development dan volume sendiri.
+Untuk mengarahkan aplikasi Expo ke server STB, gunakan `EXPO_PUBLIC_API_URL=https://stb.stei.fun/api/v1` di `frontend/.env` dan mulai ulang Metro (prefix `/api` lama tetap didukung untuk klien yang sudah terpasang). Login/tautan akun AmbatuFit memerlukan konfigurasi pada bagian [Integrasi layanan mitra](#integrasi-layanan-mitra).
 
 Migration SQL pada `backend/nourish/migrations` berjalan berurutan dan atomik saat startup. Sebelum upgrade, buat cadangan dengan SQLite online backup. Uji pemulihan pada volume staging. Untuk rollback skema, hentikan backend, pulihkan cadangan lengkap sebelum upgrade ke volume terpisah, lalu gunakan image versi yang sesuai.
 
