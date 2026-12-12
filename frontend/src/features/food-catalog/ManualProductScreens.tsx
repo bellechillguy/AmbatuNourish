@@ -68,15 +68,20 @@ export function ManualProductFormScreen({
   // Mode ubah: isi dari produk pribadi yang ada.
   useEffect(() => {
     if (!params.productId) return;
+    let active = true;
     void catalogService.getProduct(params.productId).then((p) => {
+      if (!active) return;
       setName(p.name);
       setBrand(p.brand ?? '');
       setBarcode(p.barcode ?? '');
       setBasis(p.basis);
       setServing(toInputText(p.serving?.quantity));
       setValues(Object.fromEntries(FIELDS.map((k) => [k, toInputText(p.nutrientsPer100[k])])) as Values);
+    }).catch((err) => {
+      if (active) toast({ message: errorMessage(err) });
     });
-  }, [params.productId]);
+    return () => { active = false; };
+  }, [params.productId, toast]);
 
   const unit = basisUnit(basis);
 

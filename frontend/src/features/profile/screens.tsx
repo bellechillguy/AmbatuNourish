@@ -71,7 +71,11 @@ export function ProfileScreen() {
 
   const doLogout = async () => {
     setConfirm(false);
-    await logout({ clearLocal: true });
+    try {
+      await logout({ clearLocal: true });
+    } catch (e) {
+      toast({ message: errorMessage(e) });
+    }
   };
 
   return (
