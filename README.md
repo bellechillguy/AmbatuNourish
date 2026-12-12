@@ -145,7 +145,7 @@ npx eas-cli login
 npx eas-cli build -p android --profile preview
 ```
 
-- **Halaman build EAS:** [EAS Build (preview APK)](https://expo.dev/accounts/bellechillguys-team/projects/ambatunourish/builds/0b3d06b9-ad75-4868-8a7a-76cd3ac71931)
+- **Halaman build EAS:** [EAS Build (preview APK)](https://expo.dev/accounts/bellechillguys-team/projects/ambatunourish/builds/a2fce454-582f-410a-bb92-f23db26b0182)
 - **Unduhan APK (Google Drive):** [AmbatuNourish-preview.apk](https://drive.google.com/file/d/1FmhmM5Tn2dM9TZhxHFEjekmV--FOLR7F/view?usp=sharing)
 
 ## Pengujian
